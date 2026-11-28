@@ -1,0 +1,62 @@
+import type { Aircraft } from "@/lib/types";
+
+export type Shape = "airliner" | "heavy" | "bizjet" | "light" | "heli" | "dart";
+export type Group = "airline" | "private" | "heli" | "military" | "ground";
+
+export const GROUPS: { id: Group; label: string }[] = [
+  { id: "airline", label: "Airliners" },
+  { id: "private", label: "Private" },
+  { id: "heli", label: "Helicopters" },
+  { id: "military", label: "Military" },
+  { id: "ground", label: "On ground" },
+];
+
+/** Which silhouette to draw. Driven by the ADS-B emitter category the aircraft itself broadcasts. */
+export function shapeOf(a: Aircraft): Shape {
+  switch (a.cat) {
+    case "A7":
+      return "heli";
+    case "A5":
+      return "heavy";
+    case "A3":
+    case "A4":
+      return "airliner";
+    case "A2":
+    case "A6":
+      return "bizjet";
+    case "A1":
+      return "light";
+    default:
+      break;
+  }
+  // No category: guess from how it is flying.
+  if (a.alt !== null && a.alt > 24000) return "airliner";
+  if (a.cat?.startsWith("B")) return "dart";
+  return a.gs !== undefined && a.gs > 250 ? "bizjet" : "dart";
+}
+
+/** Which filter chip an aircraft belongs to. An aircraft on the ground is always "ground". */
+export function groupOf(a: Aircraft): Group {
+  if (a.gnd) return "ground";
+  if (a.mil) return "military";
+  if (a.cat === "A7") return "heli";
+  if (a.cat === "A3" || a.cat === "A4" || a.cat === "A5") return "airline";
+  if (!a.cat && a.alt !== null && a.alt > 24000) return "airline";
+  return "private";
+}
+
+/** What to print next to the icon and at the top of the detail panel. */
+export function labelOf(a: Aircraft): string {
+  return a.fl || a.reg || a.hex.toUpperCase();
+}
+
+/**
+ * Only airline-style callsigns (three letters, then a flight number) have a scheduled route.
+ * A callsign that is just the tail number does not.
+ */
+export function routableCallsign(a: Aircraft): string | null {
+  const cs = a.fl?.toUpperCase();
+  if (!cs || !/^[A-Z]{3}\d[A-Z0-9]{0,4}$/.test(cs)) return null;
+  if (a.reg && cs === a.reg.replace(/-/g, "").toUpperCase()) return null;
+  return cs;
+}

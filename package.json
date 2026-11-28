@@ -1,0 +1,33 @@
+{
+  "name": "overhead",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A personal live flight tracker for the US Southeast, centered on Venice, Florida.",
+  "scripts": {
+    "predev": "node scripts/copy-worker.mjs",
+    "dev": "next dev --port 4317",
+    "prebuild": "node scripts/copy-worker.mjs",
+    "build": "next build",
+    "start": "next start --port 4317",
+    "typecheck": "tsc --noEmit",
+    "airports": "node scripts/build-airports.mjs"
+  },
+  "dependencies": {
+    "maplibre-gl": "^6.20.0",
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "5.9"
+  },
+  "browserslist": [
+    "chrome >= 111",
+    "edge >= 111",
+    "firefox >= 113",
+    "safari >= 16.4"
+  ]
+}

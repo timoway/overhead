@@ -1,0 +1,68 @@
+/** One aircraft as the browser receives it. Field names are short because there are thousands per poll. */
+export type Aircraft = {
+  hex: string;
+  /** Callsign as broadcast, trimmed. */
+  fl?: string;
+  /** Registration ("tail number"). */
+  reg?: string;
+  /** ICAO type designator, e.g. B738. */
+  type?: string;
+  /** Type description, e.g. "BOEING 737-800". */
+  desc?: string;
+  /** Registered owner or operator. */
+  op?: string;
+  yr?: string;
+  /** ADS-B emitter category, A1..A7, B1..B7. */
+  cat?: string;
+  /** Barometric altitude in feet; null when unknown. */
+  alt: number | null;
+  gnd: boolean;
+  /** Ground speed, knots. */
+  gs?: number;
+  /** Track over ground, degrees true. */
+  trk?: number;
+  /** Vertical rate, feet per minute. */
+  vr?: number;
+  sqk?: string;
+  /** Altitude selected on the autopilot panel, feet. */
+  sel?: number;
+  lat: number;
+  lon: number;
+  /** When the position was measured, epoch ms on the feed's clock. */
+  t: number;
+  src: "adsb" | "mlat" | "tisb" | "adsr" | "other";
+  mil?: true;
+  /** Emergency state if the crew has declared one. */
+  emg?: string;
+};
+
+export type CellPayload = {
+  cell: string;
+  /** Feed clock, epoch ms. */
+  now: number;
+  source: string;
+  stale?: true;
+  ac: Aircraft[];
+};
+
+export type Airport = {
+  iata?: string;
+  icao?: string;
+  name: string;
+  city?: string;
+  lat: number;
+  lon: number;
+};
+
+export type FlightRoute = {
+  callsign: string;
+  airline?: string;
+  origin: Airport;
+  destination: Airport;
+};
+
+export type RoutePayload = { route: FlightRoute | null };
+
+/** [epoch seconds, lat, lon, altitude ft (-1 = on ground, -9999 = unknown)] */
+export type TrailPoint = [number, number, number, number];
+export type TrailPayload = { pts: TrailPoint[] };

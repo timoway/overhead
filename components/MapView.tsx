@@ -1,0 +1,486 @@
+"use client";
+
+import * as maplibregl from "maplibre-gl";
+import type { GeoJSONSource, Map as MlMap, MapGeoJSONFeature } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { BANDS, bandOf, readRamp, toRgb, type Ramp } from "@/lib/altitude";
+import { groupOf, labelOf, shapeOf, type Group, type Shape } from "@/lib/classify";
+import { HOME, INITIAL_VIEW, REGION_BOUNDS } from "@/lib/config";
+import { fmtAltShort } from "@/lib/format";
+import { greatCircle } from "@/lib/geo";
+import { ICON_PIXEL_RATIO, iconId, parseIconId, renderIcon } from "@/lib/icons";
+import { AIRCRAFT_LAYERS, AIRPORT_LAYERS, buildStyle, readPalette } from "@/lib/mapStyle";
+import { store } from "@/lib/store";
+import type { FlightRoute } from "@/lib/types";
+
+maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
+
+// The saved view in the URL (#map=zoom/lat/lon) as the page was opened. MapLibre clears it when a
+// map is removed, which React's development double-mount does once, so keep our own copy.
+const bootHash = typeof window !== "undefined" ? window.location.hash : "";
+
+export type Bounds = { west: number; south: number; east: number; north: number };
+
+export type MapHandle = {
+  zoomIn: () => void;
+  zoomOut: () => void;
+  goHome: () => void;
+  flyTo: (lon: number, lat: number, minZoom?: number) => void;
+  fitRoute: () => void;
+};
+
+type Props = {
+  theme: "chart" | "night";
+  selected: string | null;
+  follow: boolean;
+  hidden: ReadonlySet<Group>;
+  /** The selected flight's scheduled route, if it has one and it matches where the aircraft is. */
+  route: FlightRoute | null;
+  /** Space taken by the docked panels, so "centre" means the centre of the visible map. */
+  padding: { left: number; right: number; bottom: number };
+  onSelect: (hex: string | null) => void;
+  onBounds: (b: Bounds) => void;
+  onInView: (count: number) => void;
+  onUserMove: () => void;
+};
+
+const SHAPES: Shape[] = ["airliner", "heavy", "bizjet", "light", "heli", "dart"];
+const TRAIL_GAP_S = 300;
+
+const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
+  const container = useRef<HTMLDivElement>(null);
+  const tip = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MlMap | null>(null);
+  const live = useRef(props);
+  live.current = props;
+
+  const ramp = useRef<Ramp | null>(null);
+  const trailColors = useRef(new Map<number, string>());
+  const markers = useRef<{
+    selected?: maplibregl.Marker;
+    origin?: maplibregl.Marker;
+    destination?: maplibregl.Marker;
+    popup?: maplibregl.Popup;
+  }>({});
+  const routeBounds = useRef<maplibregl.LngLatBounds | null>(null);
+  const forceRoute = useRef(true);
+
+  useImperativeHandle(ref, () => ({
+    zoomIn: () => mapRef.current?.zoomIn({ duration: 220 }),
+    zoomOut: () => mapRef.current?.zoomOut({ duration: 220 }),
+    goHome: () => mapRef.current?.flyTo({ ...INITIAL_VIEW, padding: paddingOf(live.current), duration: 900 }),
+    flyTo: (lon, lat, minZoom = 8) => {
+      const map = mapRef.current;
+      if (!map) return;
+      map.flyTo({
+        center: [lon, lat],
+        zoom: Math.max(map.getZoom(), minZoom),
+        padding: paddingOf(live.current),
+        duration: 900,
+      });
+    },
+    fitRoute: () => {
+      const map = mapRef.current;
+      if (!map || !routeBounds.current) return;
+      const p = paddingOf(live.current);
+      map.fitBounds(routeBounds.current, {
+        padding: { top: 72, bottom: p.bottom + 56, left: p.left + 56, right: p.right + 56 },
+        duration: 900,
+        maxZoom: 9,
+      });
+    },
+  }));
+
+  /* ---------------------------------------------------------------- */
+  /* Create the map once.                                              */
+  /* ---------------------------------------------------------------- */
+  useEffect(() => {
+    if (!container.current) return;
+    const [w, s, e, n] = REGION_BOUNDS;
+    if (bootHash.includes("map=") && !window.location.hash.includes("map=")) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search + bootHash);
+    }
+    const map = new maplibregl.Map({
+      container: container.current,
+      style: buildStyle(readPalette()),
+      center: INITIAL_VIEW.center,
+      zoom: INITIAL_VIEW.zoom,
+      minZoom: 4.2,
+      maxZoom: 13.5,
+      maxBounds: [
+        [w, s],
+        [e, n],
+      ],
+      attributionControl: false,
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
+      hash: "map",
+      fadeDuration: 120,
+    });
+    mapRef.current = map;
+    // Opened without a saved view: put home in the middle of the part of the map the panels leave free.
+    if (!window.location.hash.includes("map=")) {
+      map.jumpTo({ ...INITIAL_VIEW, padding: paddingOf(live.current) });
+    }
+    map.on("error", (ev) => console.error("[map]", ev.error?.message ?? ev));
+    if (process.env.NODE_ENV !== "production") (window as unknown as { __map?: MlMap }).__map = map;
+    map.touchZoomRotate.disableRotation();
+    map.keyboard.disableRotation();
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+    map.addControl(new maplibregl.ScaleControl({ unit: "nautical", maxWidth: 110 }), "bottom-right");
+
+    const installIcons = () => {
+      ramp.current = readRamp();
+      trailColors.current.clear();
+      const outline = getComputedStyle(document.documentElement).getPropertyValue("--map-icon-outline").trim();
+      for (const shape of SHAPES) {
+        for (let band = 0; band <= BANDS; band++) {
+          const id = iconId(shape, band);
+          const image = renderIcon(shape, ramp.current.band(band), outline);
+          if (map.hasImage(id)) map.updateImage(id, image);
+          else map.addImage(id, image, { pixelRatio: ICON_PIXEL_RATIO });
+        }
+      }
+      forceRoute.current = true;
+    };
+    map.on("style.load", installIcons);
+    map.on("styleimagemissing", (ev) => {
+      const parsed = parseIconId(ev.id);
+      if (!parsed || !ramp.current || map.hasImage(ev.id)) return;
+      const outline = getComputedStyle(document.documentElement).getPropertyValue("--map-icon-outline").trim();
+      map.addImage(ev.id, renderIcon(parsed.shape, ramp.current.band(parsed.band), outline), {
+        pixelRatio: ICON_PIXEL_RATIO,
+      });
+    });
+
+    const reportBounds = () => {
+      const b = map.getBounds();
+      live.current.onBounds({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
+    };
+    map.on("moveend", reportBounds);
+    map.on("load", reportBounds);
+    map.on("dragstart", () => live.current.onUserMove());
+
+    /* Pointer: hover chip, click to select. */
+    const hit = (point: maplibregl.Point): MapGeoJSONFeature | undefined => {
+      const pad = 7;
+      const layers = [...AIRCRAFT_LAYERS, ...AIRPORT_LAYERS].filter((id) => map.getLayer(id));
+      if (!layers.length) return undefined;
+      const found = map.queryRenderedFeatures(
+        [
+          [point.x - pad, point.y - pad],
+          [point.x + pad, point.y + pad],
+        ],
+        { layers },
+      );
+      // Aircraft win over the airport underneath them.
+      return found.find((f) => f.source === "aircraft") ?? found[0];
+    };
+
+    map.on("mousemove", (ev) => {
+      const el = tip.current;
+      if (!el) return;
+      const f = hit(ev.point);
+      map.getCanvas().style.cursor = f ? "pointer" : "";
+      if (!f) {
+        el.hidden = true;
+        return;
+      }
+      const p = f.properties as Record<string, unknown>;
+      if (f.source === "aircraft") {
+        const a = store.get(String(p.hex));
+        if (!a) {
+          el.hidden = true;
+          return;
+        }
+        el.textContent = [labelOf(a), a.type, fmtAltShort(a.alt, a.gnd)].filter(Boolean).join(" · ");
+      } else {
+        el.textContent = `${String(p.code)} · ${String(p.name)}`;
+      }
+      el.hidden = false;
+      el.style.transform = `translate(${Math.round(ev.point.x + 14)}px, ${Math.round(ev.point.y + 14)}px)`;
+    });
+    map.on("mouseout", () => {
+      if (tip.current) tip.current.hidden = true;
+    });
+
+    map.on("click", (ev) => {
+      markers.current.popup?.remove();
+      const f = hit(ev.point);
+      if (!f) {
+        live.current.onSelect(null);
+        return;
+      }
+      const p = f.properties as Record<string, unknown>;
+      if (f.source === "aircraft") {
+        live.current.onSelect(String(p.hex));
+        return;
+      }
+      const [lon, lat] = (f.geometry as GeoJSON.Point).coordinates as [number, number];
+      markers.current.popup = new maplibregl.Popup({ closeButton: false, offset: 10, className: "airport-pop", maxWidth: "260px" })
+        .setLngLat([lon, lat])
+        .setDOMContent(airportCard(p))
+        .addTo(map);
+    });
+
+    /* The draw loop: move every aircraft to where it is now. */
+    let raf = 0;
+    let lastDraw = 0;
+    let lastRoute = 0;
+    let lastCount = -1;
+    let lastCountAt = 0;
+
+    const draw = (now: number) => {
+      raf = requestAnimationFrame(draw);
+      if (document.hidden) return;
+      const zoom = map.getZoom();
+      const every = zoom >= 10 ? 90 : zoom >= 8 ? 220 : 450;
+      if (now - lastDraw < every) return;
+      const source = map.getSource("aircraft") as GeoJSONSource | undefined;
+      if (!source) return;
+      lastDraw = now;
+
+      const { hidden, selected, follow } = live.current;
+      const b = map.getBounds();
+      const padLon = (b.getEast() - b.getWest()) * 0.15;
+      const padLat = (b.getNorth() - b.getSouth()) * 0.15;
+      const west = b.getWest() - padLon;
+      const east = b.getEast() + padLon;
+      const south = b.getSouth() - padLat;
+      const north = b.getNorth() + padLat;
+
+      const features: GeoJSON.Feature[] = [];
+      let inView = 0;
+      for (const a of store.all().values()) {
+        if (hidden.has(groupOf(a)) && a.hex !== selected) continue;
+        const [lon, lat] = store.position(a);
+        if (lon < west || lon > east || lat < south || lat > north) continue;
+        if (lon >= b.getWest() && lon <= b.getEast() && lat >= b.getSouth() && lat <= b.getNorth()) inView++;
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [lon, lat] },
+          properties: {
+            hex: a.hex,
+            icon: iconId(shapeOf(a), bandOf(a.alt, a.gnd)),
+            rot: a.trk ?? 0,
+            label: labelOf(a),
+            g: a.gnd ? 1 : 0,
+            alt: a.alt ?? 0,
+          },
+        });
+      }
+      source.setData({ type: "FeatureCollection", features });
+
+      if (inView !== lastCount && now - lastCountAt > 600) {
+        lastCount = inView;
+        lastCountAt = now;
+        live.current.onInView(inView);
+      }
+
+      /* The selected aircraft: ring, trail, route. */
+      const sel = selected ? store.get(selected) : undefined;
+      const m = markers.current;
+      if (sel) {
+        const pos = store.position(sel);
+        if (!m.selected) {
+          const el = document.createElement("div");
+          el.className = "sel-ring";
+          m.selected = new maplibregl.Marker({ element: el }).setLngLat(pos).addTo(map);
+        } else m.selected.setLngLat(pos);
+        if (follow && !map.isMoving()) {
+          map.easeTo({ center: pos, duration: every, easing: (t) => t, padding: paddingOf(live.current) });
+        }
+      } else if (m.selected) {
+        m.selected.remove();
+        m.selected = undefined;
+      }
+
+      if (forceRoute.current || now - lastRoute > 1000) {
+        lastRoute = now;
+        forceRoute.current = false;
+        drawRoute(map, sel ? selected : null);
+      }
+    };
+
+    const drawRoute = (map: MlMap, hex: string | null) => {
+      const source = map.getSource("route") as GeoJSONSource | undefined;
+      if (!source) return;
+      const m = markers.current;
+      const a = hex ? store.get(hex) : undefined;
+      const route = live.current.route;
+
+      if (!a || !hex) {
+        source.setData({ type: "FeatureCollection", features: [] });
+        m.origin?.remove();
+        m.destination?.remove();
+        m.origin = m.destination = undefined;
+        routeBounds.current = null;
+        return;
+      }
+
+      const features: GeoJSON.Feature[] = [];
+      const here = store.position(a);
+      const bounds = new maplibregl.LngLatBounds(here, here);
+
+      // What we actually saw it fly, coloured by altitude.
+      const pts = store.trail(hex);
+      let run: [number, number][] = [];
+      let runBand = -1;
+      let prevT = 0;
+      const flush = () => {
+        if (run.length > 1) {
+          features.push({
+            type: "Feature",
+            properties: { kind: "trail", color: trailColor(runBand) },
+            geometry: { type: "LineString", coordinates: run },
+          });
+        }
+      };
+      for (const [t, lat, lon, alt] of pts) {
+        const band = bandOf(alt < 0 ? null : alt, alt === -1);
+        const gap = prevT !== 0 && t - prevT > TRAIL_GAP_S;
+        if (gap) {
+          flush();
+          run = [];
+        } else if (band !== runBand && run.length) {
+          const joint = run[run.length - 1];
+          flush();
+          run = joint ? [joint] : [];
+        }
+        runBand = band;
+        run.push([lon, lat]);
+        bounds.extend([lon, lat]);
+        prevT = t;
+      }
+      run.push(here);
+      flush();
+
+      if (route) {
+        const first = pts[0];
+        const start: [number, number] = first ? [first[2], first[1]] : here;
+        const o = route.origin;
+        const d = route.destination;
+        const behind = greatCircle(o.lat, o.lon, start[1], start[0]);
+        const ahead = greatCircle(here[1], here[0], d.lat, d.lon);
+        // Great circles to far airports can wrap; keep them on the aircraft's side of the map.
+        const shift = (line: [number, number][], anchorLon: number, anchorIndex: number) => {
+          const ref = line[anchorIndex]?.[0] ?? anchorLon;
+          const delta = Math.round((anchorLon - ref) / 360) * 360;
+          return delta ? line.map(([x, y]) => [x + delta, y] as [number, number]) : line;
+        };
+        const behindLine = shift(behind, start[0], behind.length - 1);
+        const aheadLine = shift(ahead, here[0], 0);
+        if (behindLine.length > 1) {
+          features.push({ type: "Feature", properties: { kind: "behind" }, geometry: { type: "LineString", coordinates: behindLine } });
+        }
+        if (aheadLine.length > 1) {
+          features.push({ type: "Feature", properties: { kind: "ahead" }, geometry: { type: "LineString", coordinates: aheadLine } });
+        }
+        const oPos = behindLine[0] ?? [o.lon, o.lat];
+        const dPos = aheadLine[aheadLine.length - 1] ?? [d.lon, d.lat];
+        bounds.extend(oPos).extend(dPos);
+        m.origin = placeEndpoint(map, m.origin, oPos, o.iata ?? o.icao ?? "DEP", "from");
+        m.destination = placeEndpoint(map, m.destination, dPos, d.iata ?? d.icao ?? "ARR", "to");
+      } else {
+        m.origin?.remove();
+        m.destination?.remove();
+        m.origin = m.destination = undefined;
+      }
+
+      routeBounds.current = bounds;
+      source.setData({ type: "FeatureCollection", features });
+    };
+
+    const trailColor = (band: number): string => {
+      let c = trailColors.current.get(band);
+      if (!c) {
+        c = toRgb(ramp.current?.band(band) ?? "rgb(120,120,120)");
+        trailColors.current.set(band, c);
+      }
+      return c;
+    };
+
+    raf = requestAnimationFrame(draw);
+
+    const resize = new ResizeObserver(() => map.resize());
+    resize.observe(container.current);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      resize.disconnect();
+      map.remove();
+      mapRef.current = null;
+      markers.current = {};
+    };
+  }, []);
+
+  /* Theme: rebuild the style from the new tokens. */
+  const firstTheme = useRef(true);
+  useEffect(() => {
+    if (firstTheme.current) {
+      firstTheme.current = false;
+      return;
+    }
+    const map = mapRef.current;
+    if (!map) return;
+    map.setStyle(buildStyle(readPalette()), { diff: false });
+  }, [props.theme]);
+
+  /* Anything that changes what the route overlay should show. */
+  useEffect(() => {
+    forceRoute.current = true;
+  }, [props.selected, props.route]);
+
+  return (
+    <div className="map-wrap">
+      <div ref={container} className="map" role="application" aria-label={`Live aircraft map centred on ${HOME.name}`} />
+      <div ref={tip} className="map-tip" hidden />
+    </div>
+  );
+});
+
+export default MapView;
+
+function paddingOf(p: Props) {
+  return { top: 0, bottom: p.padding.bottom, left: p.padding.left, right: p.padding.right };
+}
+
+function placeEndpoint(
+  map: MlMap,
+  existing: maplibregl.Marker | undefined,
+  pos: [number, number] | number[],
+  code: string,
+  kind: "from" | "to",
+): maplibregl.Marker {
+  const lngLat: [number, number] = [pos[0] ?? 0, pos[1] ?? 0];
+  if (existing) {
+    const el = existing.getElement();
+    if (el.textContent !== code) el.textContent = code;
+    return existing.setLngLat(lngLat);
+  }
+  const el = document.createElement("div");
+  el.className = `endpoint endpoint-${kind}`;
+  el.textContent = code;
+  return new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -6] }).setLngLat(lngLat).addTo(map);
+}
+
+function airportCard(p: Record<string, unknown>): HTMLElement {
+  const root = document.createElement("div");
+  const code = document.createElement("p");
+  code.className = "airport-code";
+  code.textContent = String(p.code ?? "");
+  const icao = document.createElement("span");
+  icao.textContent = String(p.icao ?? "");
+  code.append(" ", icao);
+  const name = document.createElement("p");
+  name.className = "airport-name";
+  name.textContent = String(p.name ?? "");
+  const meta = document.createElement("p");
+  meta.className = "airport-meta";
+  const elev = typeof p.elev === "number" ? `${p.elev.toLocaleString("en-US")} ft elevation` : "";
+  meta.textContent = [p.city, elev].filter(Boolean).join(" · ");
+  root.append(code, name, meta);
+  return root;
+}

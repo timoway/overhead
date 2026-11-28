@@ -1,0 +1,39 @@
+/** Everything that makes this tracker "about" one place lives here. */
+
+export const HOME = {
+  /** Centroid of ZIP 34293. A neighbourhood, not an address. */
+  name: "Venice, Florida",
+  short: "Venice",
+  lat: 27.045,
+  lon: -82.4,
+} as const;
+
+/** The feed answers "aircraft within N nautical miles of a point", capped at 250. */
+export const CELL_RADIUS_NM = 250;
+
+export type Cell = { id: string; name: string; lat: number; lon: number };
+
+/** Six overlapping circles that together cover the US Southeast. */
+export const CELLS: readonly Cell[] = [
+  { id: "fl", name: "Florida peninsula", lat: HOME.lat, lon: HOME.lon },
+  { id: "ga", name: "Georgia and Alabama", lat: 33.3, lon: -83.5 },
+  { id: "gulf", name: "Gulf Coast", lat: 30.6, lon: -89.6 },
+  { id: "car", name: "Carolinas", lat: 35.0, lon: -78.6 },
+  { id: "tn", name: "Tennessee Valley", lat: 35.9, lon: -87.4 },
+  { id: "bah", name: "Bahamas and the Straits", lat: 24.6, lon: -76.9 },
+];
+
+/** The map will not pan outside this box: [west, south, east, north]. */
+export const REGION_BOUNDS: [number, number, number, number] = [-99, 17, -67, 42];
+
+export const INITIAL_VIEW = { center: [HOME.lon, HOME.lat] as [number, number], zoom: 6.3 };
+
+/** Range rings drawn around home, in nautical miles. */
+export const RANGE_RINGS_NM = [10, 25, 50, 100] as const;
+
+export const CREDITS = {
+  positions: { label: "adsb.fi", href: "https://adsb.fi/" },
+  routes: { label: "adsbdb", href: "https://www.adsbdb.com/" },
+  tiles: { label: "OpenFreeMap", href: "https://openfreemap.org/" },
+  airports: { label: "OurAirports", href: "https://ourairports.com/" },
+} as const;

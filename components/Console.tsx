@@ -1,0 +1,204 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { ALT_STOPS, type Ramp } from "@/lib/altitude";
+import { GROUPS, groupOf, labelOf, shapeOf, type Group } from "@/lib/classify";
+import { CREDITS, HOME } from "@/lib/config";
+import { fmtAltShort, fmtDistance, fmtInt, trendOf } from "@/lib/format";
+import { bearing, compassPoint, distanceNm } from "@/lib/geo";
+import { useNow } from "@/lib/hooks";
+import { store } from "@/lib/store";
+import { useStoreVersion } from "@/lib/useStore";
+import type { Aircraft } from "@/lib/types";
+import { ChevronGlyph, PlaneGlyph } from "./Glyphs";
+import { Search } from "./Search";
+
+const NEAREST = 7;
+const NEAR_LIMIT_NM = 150;
+
+type Props = {
+  ramp: Ramp | null;
+  selected: string | null;
+  hidden: ReadonlySet<Group>;
+  inView: number;
+  compact: boolean;
+  onPick: (hex: string) => void;
+  onToggleGroup: (g: Group) => void;
+};
+
+type Near = { a: Aircraft; nm: number; brg: number };
+
+export function Console({ ramp, selected, hidden, inView, compact, onPick, onToggleGroup }: Props) {
+  const version = useStoreVersion();
+  const now = useNow(1000);
+  const [open, setOpen] = useState(false);
+
+  const { nearest, counts, total } = useMemo(() => {
+    const counts: Record<Group, number> = { airline: 0, private: 0, heli: 0, military: 0, ground: 0 };
+    const near: Near[] = [];
+    for (const a of store.all().values()) {
+      const g = groupOf(a);
+      counts[g]++;
+      if (a.gnd || hidden.has(g)) continue;
+      const [lon, lat] = store.position(a);
+      const nm = distanceNm(HOME.lat, HOME.lon, lat, lon);
+      if (nm <= NEAR_LIMIT_NM) near.push({ a, nm, brg: bearing(HOME.lat, HOME.lon, lat, lon) });
+    }
+    near.sort((x, y) => x.nm - y.nm);
+    return { nearest: near.slice(0, NEAREST), counts, total: store.size() };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, hidden]);
+
+  const status = store.status();
+  const sinceOk = status.lastOk ? (now - status.lastOk) / 1000 : Number.POSITIVE_INFINITY;
+  let state: "connecting" | "live" | "delayed" | "offline" = "connecting";
+  if (status.lastOk) state = sinceOk < 20 && !status.stale ? "live" : sinceOk < 60 ? "delayed" : "offline";
+  else if (status.error) state = "offline";
+  const stateLabel = { connecting: "Connecting", live: "Live", delayed: "Delayed", offline: "No signal" }[state];
+
+  const showBody = !compact || open;
+  // On a phone the list sits on top of the map; picking a row should reveal what you picked.
+  const pick = (hex: string) => {
+    setOpen(false);
+    onPick(hex);
+  };
+
+  return (
+    <aside className="console" aria-label="Aircraft near home">
+      <header className="console-head">
+        <h1 className="wordmark">Overhead</h1>
+        <p className={`status status-${state}`} role="status">
+          <span className="status-dot" aria-hidden="true" />
+          {stateLabel}
+          {state !== "connecting" && state !== "live" && status.lastOk > 0 && (
+            <span className="status-age"> · {Math.round(sinceOk)} s</span>
+          )}
+        </p>
+      </header>
+
+      <Search ramp={ramp} onPick={pick} />
+
+      {compact && (
+        <button
+          type="button"
+          className="console-toggle"
+          aria-expanded={open}
+          aria-controls="console-body"
+          onClick={() => setOpen((o) => !o)}
+        >
+          <span>
+            <span className="num">{fmtInt(inView)}</span> in view
+          </span>
+          <span className="console-toggle-label">
+            {open ? "Hide list" : `Nearest to ${HOME.short}`}
+            <ChevronGlyph open={open} />
+          </span>
+        </button>
+      )}
+
+      {showBody && (
+        <div className="console-body" id="console-body">
+          <section aria-labelledby="near-title">
+            <h2 className="section-title" id="near-title">
+              Nearest to {HOME.short}
+            </h2>
+            {state === "offline" && !total ? (
+              <p className="empty">
+                The position feed is not answering. The map retries on its own.
+                {status.error ? ` (${status.error})` : ""}
+              </p>
+            ) : nearest.length === 0 ? (
+              <p className="empty">
+                {total ? `Nothing airborne within ${NEAR_LIMIT_NM} NM right now.` : "Waiting for the first positions."}
+              </p>
+            ) : (
+              <ol className="near-list">
+                {nearest.map(({ a, nm, brg }) => {
+                  const trend = trendOf(a.vr);
+                  return (
+                    <li key={a.hex}>
+                      <button
+                        type="button"
+                        className={`near-row${a.hex === selected ? " is-selected" : ""}`}
+                        aria-pressed={a.hex === selected}
+                        onClick={() => pick(a.hex)}
+                      >
+                        <PlaneGlyph shape={shapeOf(a)} color={ramp ? ramp.at(a.alt) : "currentColor"} track={a.trk} />
+                        <span className="near-id">
+                          <b>{labelOf(a)}</b>
+                          <span>{a.type ?? "—"}</span>
+                        </span>
+                        <span className="near-where num">
+                          {fmtDistance(nm)} <span className="near-brg">{compassPoint(brg)}</span>
+                        </span>
+                        <span className="near-alt num">
+                          {fmtAltShort(a.alt, a.gnd)}
+                          <span className={`trend trend-${trend}`} aria-label={trend === "level" ? "level" : trend === "up" ? "climbing" : "descending"}>
+                            {trend === "up" ? "↑" : trend === "down" ? "↓" : "·"}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </section>
+
+          <section aria-labelledby="show-title">
+            <h2 className="section-title" id="show-title">
+              Show
+            </h2>
+            <div className="chips">
+              {GROUPS.map((g) => {
+                const on = !hidden.has(g.id);
+                return (
+                  <button key={g.id} type="button" className="chip" aria-pressed={on} onClick={() => onToggleGroup(g.id)}>
+                    {g.label}
+                    <span className="num">{fmtInt(counts[g.id])}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section aria-labelledby="alt-title" className="legend">
+            <h2 className="section-title" id="alt-title">
+              Altitude, thousands of feet
+            </h2>
+            <div className="legend-bar" aria-hidden="true" />
+            <ol className="legend-ticks num" aria-hidden="true">
+              {ALT_STOPS.map((ft) => (
+                <li key={ft} style={{ left: `${(ft / 40000) * 100}%` }}>
+                  {ft / 1000}
+                  {ft === 40000 ? "+" : ""}
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <footer className="console-foot">
+            <p className="num">
+              {fmtInt(inView)} in view · {fmtInt(total)} tracked
+            </p>
+            <p>
+              Positions from{" "}
+              <a href={CREDITS.positions.href} target="_blank" rel="noopener noreferrer">
+                {CREDITS.positions.label}
+              </a>
+              , a volunteer receiver network. Routes from{" "}
+              <a href={CREDITS.routes.href} target="_blank" rel="noopener noreferrer">
+                {CREDITS.routes.label}
+              </a>
+              . Airports from{" "}
+              <a href={CREDITS.airports.href} target="_blank" rel="noopener noreferrer">
+                {CREDITS.airports.label}
+              </a>
+              .
+            </p>
+          </footer>
+        </div>
+      )}
+    </aside>
+  );
+}

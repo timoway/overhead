@@ -1,0 +1,275 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readRamp, type Ramp } from "@/lib/altitude";
+import { routableCallsign, type Group } from "@/lib/classify";
+import { HOME } from "@/lib/config";
+import { bearing, distanceNm } from "@/lib/geo";
+import { useMediaQuery } from "@/lib/hooks";
+import { startPolling, type Box } from "@/lib/poller";
+import { store } from "@/lib/store";
+import { useStoreVersion } from "@/lib/useStore";
+import type { Aircraft, FlightRoute, RoutePayload, TrailPayload } from "@/lib/types";
+import { Console } from "./Console";
+import { DetailPanel, type RouteState } from "./DetailPanel";
+import { HomeGlyph, MinusGlyph, MoonGlyph, PlusGlyph, SunGlyph } from "./Glyphs";
+import type { MapHandle } from "./MapView";
+
+const MapView = dynamic(() => import("./MapView"), { ssr: false });
+
+type Theme = "chart" | "night";
+const THEME_KEY = "overhead-theme";
+const HIDDEN_KEY = "overhead-hidden";
+
+/**
+ * A scheduled route is only drawn if the aircraft is plausibly flying it.
+ * Callsign schedules are wrong often enough (reused flight numbers, multi-leg days,
+ * diversions) that drawing every one of them would put confident lines in the wrong place.
+ */
+function plausible(route: FlightRoute, a: Aircraft): boolean {
+  const { origin: o, destination: d } = route;
+  const direct = distanceNm(o.lat, o.lon, d.lat, d.lon);
+  const flown = distanceNm(o.lat, o.lon, a.lat, a.lon);
+  const left = distanceNm(a.lat, a.lon, d.lat, d.lon);
+  // Far off the line between the two airports.
+  if (flown + left - direct > Math.max(120, direct * 0.3)) return false;
+  // En route, but pointed away from where the schedule says it is going.
+  if (!a.gnd && a.trk !== undefined && flown > 40 && left > 40) {
+    const off = Math.abs(((a.trk - bearing(a.lat, a.lon, d.lat, d.lon) + 540) % 360) - 180);
+    if (off > 100) return false;
+  }
+  return true;
+}
+
+export default function Tracker() {
+  const map = useRef<MapHandle>(null);
+  const box = useRef<Box | null>(null);
+  const version = useStoreVersion();
+  const compact = useMediaQuery("(max-width: 900px)");
+
+  const [theme, setTheme] = useState<Theme>("chart");
+  const [ramp, setRamp] = useState<Ramp | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [follow, setFollow] = useState(false);
+  const [hidden, setHidden] = useState<ReadonlySet<Group>>(() => new Set());
+  const [inView, setInView] = useState(0);
+  const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; route: FlightRoute | null } | null>(null);
+  const pendingFly = useRef<string | null>(null);
+
+  /* Restore what the viewer chose last time, and any aircraft named in the link. */
+  useEffect(() => {
+    const saved = document.documentElement.dataset.theme === "night" ? "night" : "chart";
+    setTheme(saved);
+    setRamp(readRamp());
+    try {
+      const raw = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as Group[];
+      if (Array.isArray(raw)) setHidden(new Set(raw));
+    } catch {
+      /* first visit */
+    }
+    const ac = new URLSearchParams(window.location.search).get("ac");
+    if (ac && /^~?[0-9a-f]{6}$/i.test(ac)) {
+      setSelected(ac.toLowerCase());
+      pendingFly.current = ac.toLowerCase();
+    }
+  }, []);
+
+  useEffect(() => startPolling(() => box.current), []);
+
+  const applyTheme = (next: Theme) => {
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      /* private mode */
+    }
+    setTheme(next);
+    setRamp(readRamp());
+  };
+
+  const select = useCallback((hex: string | null, fly = false) => {
+    setSelected(hex);
+    setFollow(false);
+    const url = new URL(window.location.href);
+    if (hex) url.searchParams.set("ac", hex);
+    else url.searchParams.delete("ac");
+    window.history.replaceState(null, "", url);
+    if (hex && fly) {
+      const a = store.get(hex);
+      if (a) {
+        const [lon, lat] = store.position(a);
+        map.current?.flyTo(lon, lat);
+      }
+    }
+  }, []);
+
+  /* Escape closes the selection. */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && selected) {
+        const el = e.target as HTMLElement | null;
+        if (el?.tagName === "INPUT") return;
+        select(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected, select]);
+
+  /* An aircraft opened from a shared link: go to it once it shows up. */
+  useEffect(() => {
+    const hex = pendingFly.current;
+    if (!hex) return;
+    const a = store.get(hex);
+    if (!a) return;
+    pendingFly.current = null;
+    const [lon, lat] = store.position(a);
+    map.current?.flyTo(lon, lat);
+  }, [version]);
+
+  /* Trail history the server may have from before this tab opened. */
+  useEffect(() => {
+    if (!selected) return;
+    let cancelled = false;
+    fetch(`/api/trail/${selected}`)
+      .then((r) => (r.ok ? (r.json() as Promise<TrailPayload>) : null))
+      .then((body) => {
+        if (!cancelled && body) store.backfill(selected, body.pts);
+      })
+      .catch(() => {
+        /* The browser's own trail still draws. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
+
+  /* Scheduled route for the selected callsign. */
+  const sel = selected ? store.get(selected) : undefined;
+  const callsign = sel ? routableCallsign(sel) : null;
+  useEffect(() => {
+    if (!callsign) {
+      setLookup(null);
+      return;
+    }
+    let cancelled = false;
+    setLookup({ callsign, state: "loading", route: null });
+    fetch(`/api/route/${callsign}`)
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return (await r.json()) as RoutePayload;
+      })
+      .then((body) => {
+        if (!cancelled) setLookup({ callsign, state: "done", route: body.route });
+      })
+      .catch(() => {
+        if (!cancelled) setLookup({ callsign, state: "error", route: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [callsign]);
+
+  const routeState: RouteState = useMemo(() => {
+    if (!sel || !callsign) return { status: "none" };
+    if (!lookup || lookup.callsign !== callsign || lookup.state === "loading") return { status: "loading" };
+    if (lookup.state === "error") return { status: "error" };
+    if (!lookup.route) return { status: "unknown" };
+    return plausible(lookup.route, sel)
+      ? { status: "ok", route: lookup.route }
+      : { status: "mismatch", route: lookup.route };
+    // `sel` is a live object; only its identity and the lookup decide this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel?.hex, callsign, lookup]);
+
+  const drawnRoute = routeState.status === "ok" ? routeState.route : null;
+
+  const toggleGroup = (g: Group) => {
+    setHidden((prev) => {
+      const next = new Set(prev);
+      if (next.has(g)) next.delete(g);
+      else next.add(g);
+      try {
+        localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next]));
+      } catch {
+        /* private mode */
+      }
+      return next;
+    });
+  };
+
+  const padding = useMemo(
+    () =>
+      compact
+        ? { left: 0, right: 0, bottom: selected ? Math.round(window.innerHeight * 0.46) : 0 }
+        : { left: 328, right: selected ? 368 : 0, bottom: 0 },
+    [compact, selected],
+  );
+
+  return (
+    <main className={`app${selected ? " has-detail" : ""}`}>
+      <MapView
+        ref={map}
+        theme={theme}
+        selected={selected}
+        follow={follow}
+        hidden={hidden}
+        route={drawnRoute}
+        padding={padding}
+        onSelect={(hex) => select(hex)}
+        onBounds={(b) => {
+          box.current = b;
+        }}
+        onInView={setInView}
+        onUserMove={() => setFollow(false)}
+      />
+
+      <Console
+        ramp={ramp}
+        selected={selected}
+        hidden={hidden}
+        inView={inView}
+        compact={compact}
+        onPick={(hex) => select(hex, true)}
+        onToggleGroup={toggleGroup}
+      />
+
+      <div className="map-tools" role="group" aria-label="Map controls">
+        <button type="button" className="icon-btn" onClick={() => map.current?.zoomIn()} aria-label="Zoom in">
+          <PlusGlyph />
+        </button>
+        <button type="button" className="icon-btn" onClick={() => map.current?.zoomOut()} aria-label="Zoom out">
+          <MinusGlyph />
+        </button>
+        <button type="button" className="icon-btn" onClick={() => map.current?.goHome()} aria-label={`Centre on ${HOME.short}`}>
+          <HomeGlyph />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => applyTheme(theme === "chart" ? "night" : "chart")}
+          aria-label={theme === "chart" ? "Switch to the night chart" : "Switch to the day chart"}
+        >
+          {theme === "chart" ? <MoonGlyph /> : <SunGlyph />}
+        </button>
+      </div>
+
+      {selected && (
+        <DetailPanel
+          key={selected}
+          hex={selected}
+          ramp={ramp}
+          route={routeState}
+          follow={follow}
+          onFollow={setFollow}
+          onFitRoute={() => {
+            setFollow(false);
+            map.current?.fitRoute();
+          }}
+          onClose={() => select(null)}
+        />
+      )}
+    </main>
+  );
+}
