@@ -3,18 +3,29 @@
 import { useMemo, useState } from "react";
 import { ALT_STOPS, type Ramp } from "@/lib/altitude";
 import { GROUPS, groupOf, labelOf, shapeOf, type Group } from "@/lib/classify";
-import { CREDITS, HOME } from "@/lib/config";
+import { CREDITS, HOME, WATCH } from "@/lib/config";
 import { fmtAltShort, fmtDistance, fmtInt, trendOf } from "@/lib/format";
 import { bearing, compassPoint, distanceNm } from "@/lib/geo";
 import { useNow } from "@/lib/hooks";
 import { store } from "@/lib/store";
 import { useStoreVersion } from "@/lib/useStore";
 import type { Aircraft } from "@/lib/types";
+import { watchOwner, watchShort } from "@/lib/watch";
 import { ChevronGlyph, PlaneGlyph } from "./Glyphs";
 import { Search } from "./Search";
 
 const NEAREST = 7;
 const NEAR_LIMIT_NM = 150;
+
+/** Where system notifications stand: the viewer's choice, or why there is no choice to make. */
+export type Notify = "off" | "on" | "blocked" | "unsupported";
+
+const NOTIFY_NOTE: Record<Notify, string> = {
+  off: `A system alert when one is airborne within ${WATCH.area.radiusNm} NM of ${WATCH.area.code}. The app must stay open.`,
+  on: "On. Keep the app open; a window in the background still checks once a minute.",
+  blocked: "Notifications are blocked for this site. Allow them in the browser's site settings, then try again.",
+  unsupported: "This browser has no system alerts. Alerts still show inside the app.",
+};
 
 type Props = {
   ramp: Ramp | null;
@@ -22,30 +33,41 @@ type Props = {
   hidden: ReadonlySet<Group>;
   inView: number;
   compact: boolean;
+  notify: Notify;
   onPick: (hex: string) => void;
   onToggleGroup: (g: Group) => void;
+  onToggleNotify: () => void;
 };
 
 type Near = { a: Aircraft; nm: number; brg: number };
+type Watched = Near & { owner: string };
 
-export function Console({ ramp, selected, hidden, inView, compact, onPick, onToggleGroup }: Props) {
+export function Console({ ramp, selected, hidden, inView, compact, notify, onPick, onToggleGroup, onToggleNotify }: Props) {
   const version = useStoreVersion();
   const now = useNow(1000);
   const [open, setOpen] = useState(false);
 
-  const { nearest, counts, total } = useMemo(() => {
-    const counts: Record<Group, number> = { airline: 0, private: 0, heli: 0, military: 0, ground: 0 };
+  const { nearest, watched, counts, total } = useMemo(() => {
+    const counts: Record<Group, number> = { airline: 0, private: 0, heli: 0, military: 0, watch: 0, ground: 0 };
     const near: Near[] = [];
+    const watched: Watched[] = [];
+    const { area } = WATCH;
     for (const a of store.all().values()) {
       const g = groupOf(a);
       counts[g]++;
-      if (a.gnd || hidden.has(g)) continue;
       const [lon, lat] = store.position(a);
+      // The watch list ignores the filter chips: it is the one list that must not miss anything.
+      const owner = watchOwner(a);
+      if (owner) {
+        watched.push({ a, owner, nm: distanceNm(area.lat, area.lon, lat, lon), brg: bearing(area.lat, area.lon, lat, lon) });
+      }
+      if (a.gnd || hidden.has(g)) continue;
       const nm = distanceNm(HOME.lat, HOME.lon, lat, lon);
       if (nm <= NEAR_LIMIT_NM) near.push({ a, nm, brg: bearing(HOME.lat, HOME.lon, lat, lon) });
     }
     near.sort((x, y) => x.nm - y.nm);
-    return { nearest: near.slice(0, NEAREST), counts, total: store.size() };
+    watched.sort((x, y) => x.nm - y.nm);
+    return { nearest: near.slice(0, NEAREST), watched: watched.slice(0, NEAREST), counts, total: store.size() };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, hidden]);
 
@@ -146,6 +168,54 @@ export function Console({ ramp, selected, hidden, inView, compact, onPick, onTog
                 })}
               </ol>
             )}
+          </section>
+
+          <section aria-labelledby="watch-title">
+            <h2 className="section-title section-title-split" id="watch-title">
+              {WATCH.label}
+              {watched.length > 0 && <span>from {WATCH.area.code}</span>}
+            </h2>
+            {watched.length === 0 ? (
+              <p className="empty">None in the air or on the ground right now.</p>
+            ) : (
+              <ol className="near-list">
+                {watched.map(({ a, owner, nm, brg }) => (
+                  <li key={a.hex}>
+                    <button
+                      type="button"
+                      className={`near-row${a.hex === selected ? " is-selected" : ""}`}
+                      aria-current={a.hex === selected ? "true" : undefined}
+                      onClick={() => pick(a.hex)}
+                    >
+                      <PlaneGlyph shape={shapeOf(a)} color={ramp ? (a.gnd ? ramp.ground : ramp.at(a.alt)) : "currentColor"} track={a.trk} />
+                      <span className="near-id near-id-stack">
+                        <b>{labelOf(a)}</b>
+                        <span>{watchShort(owner)}</span>
+                      </span>
+                      <span className="near-where num">
+                        {fmtDistance(nm)} <span className="near-brg">{compassPoint(brg)}</span>
+                      </span>
+                      <span className="near-alt num">{fmtAltShort(a.alt, a.gnd)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="notify">
+              <button
+                type="button"
+                className="btn"
+                aria-pressed={notify === "on"}
+                aria-describedby="notify-note"
+                disabled={notify === "unsupported"}
+                onClick={onToggleNotify}
+              >
+                Notify me
+              </button>
+              <p className="notify-note" id="notify-note">
+                {NOTIFY_NOTE[notify]}
+              </p>
+            </div>
           </section>
 
           <section aria-labelledby="show-title">

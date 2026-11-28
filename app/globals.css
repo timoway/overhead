@@ -336,9 +336,39 @@ a:hover {
   color: var(--color-muted);
 }
 
+.section-title-split {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.section-title-split span {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+}
+
 .empty {
   color: var(--color-muted);
   max-width: 34ch;
+}
+
+/* Watch list: the switch for system alerts sits under the rows it is about. */
+
+.notify {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.notify .btn {
+  flex: none;
+}
+
+.notify-note {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  max-width: 30ch;
 }
 
 .near-list {
@@ -395,6 +425,18 @@ a:hover {
   font-size: var(--text-2xs);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Watch rows carry a district name, which needs a line of its own. */
+.near-id-stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.near-id-stack span {
+  max-width: 100%;
+  font-family: var(--font-body);
 }
 
 .near-where,
@@ -622,6 +664,126 @@ a:hover {
 
 .has-detail .map-tools {
   right: calc(var(--detail-width) + var(--space-md) * 2);
+}
+
+/* ------------------------------------------------------------------ */
+/* Watch alerts                                                        */
+/* ------------------------------------------------------------------ */
+
+.alerts {
+  position: absolute;
+  z-index: var(--z-pop);
+  top: var(--space-md);
+  left: calc(var(--panel-width) + var(--space-md) * 2);
+  width: 23rem;
+  max-width: calc(100vw - var(--panel-width) - 2rem - var(--space-md) * 5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+/* Ink on paper, reversed: the one thing on the chart that is allowed to shout. */
+.watch-alert {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-xs) var(--space-md);
+  padding: var(--space-md) var(--space-md) var(--space-md) var(--space-lg);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  border-radius: var(--radius-md);
+  box-shadow: 0 6px 20px -8px var(--color-shadow);
+  animation: alert-in var(--dur-med) var(--ease-out) both;
+}
+
+@keyframes alert-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.watch-alert > p {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.watch-alert-kind {
+  align-self: center;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  color: var(--color-paper-3);
+}
+
+.watch-alert-main {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  white-space: nowrap;
+}
+
+.watch-alert-main b {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.watch-alert-main span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+}
+
+.watch-alert-sub {
+  font-size: var(--text-xs);
+  color: var(--color-paper-3);
+}
+
+.watch-alert .icon-btn {
+  grid-column: 2;
+  grid-row: 1;
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+}
+
+.watch-alert .icon-btn:hover {
+  background: transparent;
+  border-color: var(--color-paper);
+}
+
+.watch-alert .btn {
+  grid-column: 1;
+  justify-self: start;
+  margin-top: var(--space-sm);
+  color: var(--color-ink);
+}
+
+.watch-alert .btn:hover {
+  border-color: var(--color-paper);
+}
+
+/* The page's focus colour is too close to ink to see here. */
+.watch-alert :focus-visible {
+  outline-color: var(--color-paper);
+}
+
+.has-detail .alerts {
+  max-width: calc(100vw - var(--panel-width) - var(--detail-width) - 2rem - var(--space-md) * 7);
+}
+
+/* A laptop-width window with the detail panel open has no free map left for it. */
+@media (min-width: 901px) and (max-width: 1240px) {
+  .has-detail .alerts {
+    top: auto;
+    left: auto;
+    right: var(--space-md);
+    bottom: var(--space-md);
+    width: var(--detail-width);
+    max-width: none;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1066,6 +1228,25 @@ a:hover {
     display: none;
   }
 
+  .alerts {
+    top: auto;
+    left: var(--space-sm);
+    right: calc(2.5rem + var(--space-sm) * 2);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 2.75rem);
+    width: auto;
+    max-width: 26rem;
+  }
+
+  .has-detail .alerts {
+    right: var(--space-sm);
+    bottom: calc(46dvh + var(--space-sm));
+    max-width: 26rem;
+  }
+
+  .notify-note {
+    max-width: none;
+  }
+
   .detail {
     top: auto;
     left: 0;
@@ -1110,6 +1291,10 @@ a:hover {
   .sel-ring::after {
     animation: none;
     opacity: 0;
+  }
+
+  .watch-alert {
+    animation: none;
   }
 
   .route-flown {

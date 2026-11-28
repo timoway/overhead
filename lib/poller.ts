@@ -1,4 +1,4 @@
-import { CELLS, CELL_RADIUS_NM, HOME, type Cell } from "@/lib/config";
+import { CELLS, CELL_RADIUS_NM, HOME, WATCH, type Cell } from "@/lib/config";
 import { distanceNm } from "@/lib/geo";
 import { store } from "@/lib/store";
 import type { CellPayload } from "@/lib/types";
@@ -44,18 +44,44 @@ export function cellsFor(box: Box | null, focus: Point | null = null): Cell[] {
   );
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** The one cell a hidden tab keeps polling for alerts: the cell nearest the watch area. */
+const WATCH_CELL = CELLS.reduce(
+  (best, c) =>
+    distanceNm(c.lat, c.lon, WATCH.area.lat, WATCH.area.lon) < distanceNm(best.lat, best.lon, WATCH.area.lat, WATCH.area.lon)
+      ? c
+      : best,
+  HOME_CELL,
+);
+
+/** Sleep, but wake at once when the tab is shown or hidden: the pace differs on each side. */
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(id);
+      document.removeEventListener("visibilitychange", done);
+      resolve();
+    };
+    const id = setTimeout(done, ms);
+    document.addEventListener("visibilitychange", done);
+  });
 
 const IDLE_AFTER_MS = 3 * 60_000;
+/** Browsers hold a hidden tab's timers to about one a minute anyway. */
+const BACKGROUND_GAP_MS = 60_000;
 
 /**
  * Poll the wanted cells in rotation until `stop()` is called.
  *
  * Pace: one cell every 2 s, or every 6 s when only one cell is wanted. After three minutes
- * without any input the pace drops to a third, and a hidden tab does not poll at all.
+ * without any input the pace drops to a third. A hidden tab does not poll at all, unless
+ * `wantsBackground()` says alerts are on: then it polls the watch area's cell once a minute.
  * The server enforces the real upstream limit; this keeps an idle tab from leaning on it.
  */
-export function startPolling(getBox: () => Box | null, getFocus: () => Point | null = () => null): () => void {
+export function startPolling(
+  getBox: () => Box | null,
+  getFocus: () => Point | null = () => null,
+  wantsBackground: () => boolean = () => false,
+): () => void {
   let stopped = false;
   let turn = 0;
   let failures = 0;
@@ -81,9 +107,12 @@ export function startPolling(getBox: () => Box | null, getFocus: () => Point | n
 
   (async () => {
     while (!stopped) {
-      await waitVisible();
-      if (stopped) break;
-      const cells = cellsFor(getBox(), getFocus());
+      const background = document.hidden;
+      if (background && !wantsBackground()) {
+        await waitVisible();
+        continue;
+      }
+      const cells = background ? [WATCH_CELL] : cellsFor(getBox(), getFocus());
       const cell = cells[turn++ % cells.length] ?? HOME_CELL;
       const started = Date.now();
       try {
@@ -94,7 +123,7 @@ export function startPolling(getBox: () => Box | null, getFocus: () => Point | n
         }
         const payload = (await res.json()) as CellPayload;
         if (stopped) break;
-        store.ingest(payload);
+        store.ingest(payload, background);
         failures = 0;
       } catch (err) {
         if (stopped) break;
@@ -102,8 +131,12 @@ export function startPolling(getBox: () => Box | null, getFocus: () => Point | n
         store.fail(err instanceof Error ? err.message : "Network error");
       }
       const idle = Date.now() - lastInput > IDLE_AFTER_MS ? 3 : 1;
-      const gap = failures ? Math.min(20_000, 2500 * failures) : Math.max(2000, 6000 / cells.length) * idle;
-      await sleep(Math.max(0, gap - (Date.now() - started)));
+      const gap = background
+        ? BACKGROUND_GAP_MS
+        : failures
+          ? Math.min(20_000, 2500 * failures)
+          : Math.max(2000, 6000 / cells.length) * idle;
+      await pause(Math.max(0, gap - (Date.now() - started)));
     }
   })();
 

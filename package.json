@@ -10,7 +10,8 @@
     "build": "next build",
     "start": "next start --port 4317",
     "typecheck": "tsc --noEmit",
-    "airports": "node scripts/build-airports.mjs"
+    "airports": "node scripts/build-airports.mjs",
+    "watchlist": "node scripts/build-watchlist.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^6.20.0",

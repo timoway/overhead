@@ -427,6 +427,26 @@ export function buildStyle(c: Palette): StyleSpecification {
       },
     },
 
+    // Watched aircraft sit on a tinted disc, so one is easy to find among a few hundred others.
+    // Two layers, because a parked aircraft only has an icon from zoom 8.5.
+    ...(["ground", "air"] as const).map(
+      (where): LayerSpecification => ({
+        id: `ac-watch-${where}`,
+        type: "circle",
+        source: "aircraft",
+        ...(where === "ground" ? { minzoom: 8.5 } : {}),
+        filter: ["all", ["==", ["get", "w"], 1], ["==", ["get", "g"], where === "ground" ? 1 : 0]],
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 7, 8, 12, 12, 17],
+          "circle-color": c["--color-accent"],
+          "circle-opacity": 0.14,
+          "circle-stroke-color": c["--color-accent"],
+          "circle-stroke-width": 1.4,
+          "circle-stroke-opacity": 0.85,
+        },
+      }),
+    ),
+
     // Aircraft. Parked aircraft only appear once you are close enough to tell them apart.
     {
       id: "ac-ground",
@@ -457,7 +477,8 @@ export function buildStyle(c: Palette): StyleSpecification {
         "icon-ignore-placement": true,
         "icon-size": ["interpolate", ["linear"], ["zoom"], 4, 0.3, 6.5, 0.46, 9, 0.74, 12, 1],
         "symbol-sort-key": ["get", "alt"],
-        "text-field": ["step", ["zoom"], "", 7.6, ["get", "label"]],
+        // Far out, only watched aircraft are named.
+        "text-field": ["step", ["zoom"], ["case", ["==", ["get", "w"], 1], ["get", "label"], ""], 7.6, ["get", "label"]],
         "text-font": BOLD,
         "text-size": 10.5,
         "text-letter-spacing": 0.03,

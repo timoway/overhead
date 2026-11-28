@@ -1,13 +1,15 @@
 import type { Aircraft } from "@/lib/types";
+import { isWatched } from "@/lib/watch";
 
 export type Shape = "airliner" | "heavy" | "bizjet" | "light" | "heli" | "dart";
-export type Group = "airline" | "private" | "heli" | "military" | "ground";
+export type Group = "airline" | "private" | "heli" | "military" | "watch" | "ground";
 
 export const GROUPS: { id: Group; label: string }[] = [
   { id: "airline", label: "Airliners" },
   { id: "private", label: "Private" },
   { id: "heli", label: "Helicopters" },
   { id: "military", label: "Military" },
+  { id: "watch", label: "Mosquito control" },
   { id: "ground", label: "On ground" },
 ];
 
@@ -35,9 +37,13 @@ export function shapeOf(a: Aircraft): Shape {
   return a.gs !== undefined && a.gs > 250 ? "bizjet" : "dart";
 }
 
-/** Which filter chip an aircraft belongs to. An aircraft on the ground is always "ground". */
+/**
+ * Which filter chip an aircraft belongs to. An aircraft on the ground is always "ground",
+ * and a watched aircraft is "watch" whatever it is flying.
+ */
 export function groupOf(a: Aircraft): Group {
   if (a.gnd) return "ground";
+  if (isWatched(a)) return "watch";
   if (a.mil) return "military";
   if (a.cat === "A7") return "heli";
   if (a.cat === "A3" || a.cat === "A4" || a.cat === "A5") return "airline";

@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { scanWatch, systemNotify, type WatchAlert } from "@/lib/alerts";
 import { readRamp, type Ramp } from "@/lib/altitude";
 import { routableCallsign, type Group } from "@/lib/classify";
 import { HOME } from "@/lib/config";
@@ -11,7 +12,8 @@ import { startPolling, type Box } from "@/lib/poller";
 import { store } from "@/lib/store";
 import { useStoreVersion } from "@/lib/useStore";
 import type { Aircraft, FlightRoute, RoutePayload, TrailPayload } from "@/lib/types";
-import { Console } from "./Console";
+import { Alerts } from "./Alerts";
+import { Console, type Notify } from "./Console";
 import { DetailPanel, type RouteState } from "./DetailPanel";
 import { HomeGlyph, MinusGlyph, MoonGlyph, PlusGlyph, SunGlyph } from "./Glyphs";
 import type { MapHandle } from "./MapView";
@@ -21,6 +23,8 @@ const MapView = dynamic(() => import("./MapView"), { ssr: false });
 type Theme = "chart" | "night";
 const THEME_KEY = "overhead-theme";
 const HIDDEN_KEY = "overhead-hidden";
+const NOTIFY_KEY = "overhead-notify";
+const MAX_ALERTS = 3;
 
 /**
  * A scheduled route is only drawn if the aircraft is plausibly flying it.
@@ -55,6 +59,10 @@ export default function Tracker() {
   const [hidden, setHidden] = useState<ReadonlySet<Group>>(() => new Set());
   const [inView, setInView] = useState(0);
   const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; route: FlightRoute | null } | null>(null);
+  const [alerts, setAlerts] = useState<WatchAlert[]>([]);
+  const [notify, setNotify] = useState<Notify>("off");
+  const notifyOn = useRef(false);
+  notifyOn.current = notify === "on";
   const pendingFly = useRef<string | null>(null);
   /** Last known position of the selected aircraft, so its cell stays polled when the map is elsewhere. */
   const focus = useRef<{ lat: number; lon: number } | null>(null);
@@ -72,6 +80,9 @@ export default function Tracker() {
     } catch {
       /* first visit */
     }
+    if (!("Notification" in window)) setNotify("unsupported");
+    else if (Notification.permission === "denied") setNotify("blocked");
+    else if (Notification.permission === "granted" && localStorage.getItem(NOTIFY_KEY) === "1") setNotify("on");
     const ac = new URLSearchParams(window.location.search).get("ac");
     if (ac && /^~?[0-9a-f]{6}$/i.test(ac)) {
       setSelected(ac.toLowerCase());
@@ -79,7 +90,28 @@ export default function Tracker() {
     }
   }, []);
 
-  useEffect(() => startPolling(() => box.current, () => focus.current), []);
+  useEffect(() => startPolling(() => box.current, () => focus.current, () => notifyOn.current), []);
+
+  const toggleNotify = async () => {
+    if (notify === "unsupported") return;
+    const remember = (on: boolean) => {
+      try {
+        if (on) localStorage.setItem(NOTIFY_KEY, "1");
+        else localStorage.removeItem(NOTIFY_KEY);
+      } catch {
+        /* private mode */
+      }
+    };
+    if (notify === "on") {
+      remember(false);
+      setNotify("off");
+      return;
+    }
+    // The browser only asks once; after a refusal this reads back "denied" without a prompt.
+    const answer = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+    remember(answer === "granted");
+    setNotify(answer === "granted" ? "on" : "blocked");
+  };
 
   const applyTheme = (next: Theme) => {
     document.documentElement.dataset.theme = next;
@@ -121,6 +153,21 @@ export default function Tracker() {
       }
     }
   }, []);
+
+  /* Watch alerts: checked on every poll, including the slow ones a hidden tab makes. */
+  const selectLatest = useRef(select);
+  selectLatest.current = select;
+  useEffect(
+    () =>
+      store.subscribe(() => {
+        const due = scanWatch();
+        if (!due.length) return;
+        setAlerts((prev) => [...due, ...prev].slice(0, MAX_ALERTS));
+        if (!notifyOn.current) return;
+        for (const al of due) systemNotify(al, () => selectLatest.current(al.hex, true));
+      }),
+    [],
+  );
 
   /* Escape closes the selection. */
   useEffect(() => {
@@ -254,8 +301,19 @@ export default function Tracker() {
         hidden={hidden}
         inView={inView}
         compact={compact}
+        notify={notify}
         onPick={(hex) => select(hex, true)}
         onToggleGroup={toggleGroup}
+        onToggleNotify={toggleNotify}
+      />
+
+      <Alerts
+        alerts={alerts}
+        onShow={(al) => {
+          setAlerts((prev) => prev.filter((x) => x.id !== al.id));
+          select(al.hex, true);
+        }}
+        onDismiss={(id) => setAlerts((prev) => prev.filter((x) => x.id !== id))}
       />
 
       <div className="map-tools" role="group" aria-label="Map controls">

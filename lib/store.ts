@@ -61,9 +61,13 @@ export const store = {
   get: (hex: string) => aircraft.get(hex),
   size: () => aircraft.size,
 
-  ingest(payload: CellPayload) {
+  /**
+   * `background` marks the slow poll a hidden tab keeps up for alerts. Its long gaps are
+   * the normal pace, not a pause to recover from, so they must not hold off pruning.
+   */
+  ingest(payload: CellPayload, background = false) {
     const received = Date.now();
-    if (lastIngest && received - lastIngest > PAUSE_MS) {
+    if (!background && lastIngest && received - lastIngest > PAUSE_MS) {
       graceUntil = received + RESUME_GRACE_MS;
       offsetSamples = [];
     }

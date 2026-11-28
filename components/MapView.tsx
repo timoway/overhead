@@ -7,6 +7,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { BANDS, bandOf, readRamp, toRgb, type Ramp } from "@/lib/altitude";
 import { groupOf, labelOf, shapeOf, type Group, type Shape } from "@/lib/classify";
 import { HOME, INITIAL_VIEW, REGION_BOUNDS } from "@/lib/config";
+import { isWatched } from "@/lib/watch";
 import { fmtAltShort } from "@/lib/format";
 import { greatCircle } from "@/lib/geo";
 import { ICON_PIXEL_RATIO, iconId, parseIconId, renderIcon } from "@/lib/icons";
@@ -267,6 +268,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
             rot: a.trk ?? 0,
             label: labelOf(a),
             g: a.gnd ? 1 : 0,
+            w: isWatched(a) ? 1 : 0,
             alt: a.alt ?? 0,
           },
         });

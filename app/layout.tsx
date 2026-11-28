@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   title: "Overhead · live aircraft over the Southeast",
   description: "A live chart of the aircraft over Florida and the US Southeast, centred on Venice, Florida.",
   robots: { index: false, follow: false },
+  appleWebApp: { capable: true, title: "Overhead", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

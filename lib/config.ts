@@ -31,6 +31,16 @@ export const INITIAL_VIEW = { center: [HOME.lon, HOME.lat] as [number, number], 
 /** Range rings drawn around home, in nautical miles. */
 export const RANGE_RINGS_NM = [10, 25, 50, 100] as const;
 
+/**
+ * The watch list: aircraft worth an alert, and the area the alert covers.
+ * The area is a circle around Sarasota Bradenton International, wide enough for
+ * Manatee and Sarasota counties.
+ */
+export const WATCH = {
+  label: "Mosquito control",
+  area: { code: "SRQ", name: "Sarasota Bradenton", lat: 27.3954, lon: -82.5544, radiusNm: 35 },
+} as const;
+
 export const CREDITS = {
   positions: { label: "adsb.fi", href: "https://adsb.fi/" },
   routes: { label: "adsbdb", href: "https://www.adsbdb.com/" },

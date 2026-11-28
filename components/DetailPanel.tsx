@@ -22,6 +22,7 @@ import { useNow } from "@/lib/hooks";
 import { store } from "@/lib/store";
 import { useStoreVersion } from "@/lib/useStore";
 import type { FlightRoute } from "@/lib/types";
+import { watchOwner } from "@/lib/watch";
 import { CloseGlyph, PlaneGlyph } from "./Glyphs";
 
 export type RouteState =
@@ -125,7 +126,8 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
   const homeBrg = bearing(HOME.lat, HOME.lon, lat, lon);
   const color = ramp ? (a.gnd ? ramp.ground : ramp.at(a.alt)) : "currentColor";
   const airline = route.status === "ok" || route.status === "mismatch" ? route.route.airline : undefined;
-  const sub = [airline ?? (a.op ? titleCase(a.op) : undefined), a.type, a.reg].filter(Boolean).join(" · ");
+  // The feed sometimes leaves the owner out; the watch list still knows who flies it.
+  const sub = [airline ?? (a.op ? titleCase(a.op) : (watchOwner(a) ?? undefined)), a.type, a.reg].filter(Boolean).join(" · ");
   const climbingTo = !a.gnd && a.sel !== undefined && a.alt !== null && Math.abs(a.sel - a.alt) > 400 ? a.sel : null;
 
   let leg: { flown: number; left: number; fraction: number; eta: number | null } | null = null;
