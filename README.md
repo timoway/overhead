@@ -27,6 +27,16 @@ Then open http://localhost:4317.
 
 No accounts, keys or environment variables are needed.
 
+## Live copy
+
+https://overhead-pied.vercel.app (Vercel project `overhead`, team `timoways-projects`). adsb.fi answers from Vercel's network; checked Saturday 2026-11-28.
+
+The project is not connected to GitHub, so a push does not deploy. To publish the current folder:
+
+```bash
+vercel deploy --prod --yes --scope timoways-projects
+```
+
 ## What you can do
 
 - **Watch.** Aircraft are coloured by altitude and move between updates, using their last reported speed and track.
@@ -95,5 +105,5 @@ tokens.css           every colour, size and face, for both charts
 - **Track history is short.** The browser and the server each remember about 45 minutes of what they have seen while someone is watching. A track survives a gap in coverage. Nothing is written to disk.
 - **Airports are pointer-only.** Aircraft can be reached by keyboard through search and the nearest list; airport details need a click or tap.
 - **No schedules.** There are no gates, delays or arrival boards. That data is commercial.
-- **Hosting is untested.** The app runs as a normal Next.js server. On serverless hosting the track memory is per instance, and it is not yet known whether adsb.fi answers requests from cloud data-centre addresses.
+- **Hosting keeps little memory.** On Vercel the server-side track memory is per instance and is lost when an instance is recycled. The browser's own track is unaffected.
 - **Some aircraft are not shown by anyone.** Operators can ask to be hidden, and the feed already filters some.
