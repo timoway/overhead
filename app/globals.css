@@ -1122,3 +1122,9 @@ a:hover {
     transform: none;
   }
 }
+
+/* The panel takes focus when it opens so a keyboard or screen-reader user lands in it;
+   it is a region, not a control, so it shows no ring of its own. */
+.detail:focus {
+  outline: none;
+}

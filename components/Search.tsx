@@ -28,7 +28,8 @@ function rank(a: Aircraft, q: string): number {
 export function Search({ ramp, onPick }: { ramp: Ramp | null; onPick: (hex: string) => void }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  // The highlight follows an aircraft, not a row number: results reorder as polls land.
+  const [activeHex, setActiveHex] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
   const version = useStoreVersion();
@@ -46,6 +47,13 @@ export function Search({ ramp, onPick }: { ramp: Ramp | null; onPick: (hex: stri
     // The store is mutable; `version` is what tells us it changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, version]);
+
+  const active = Math.max(0, results.findIndex((a) => a.hex === activeHex));
+  const move = (step: number) => {
+    if (!results.length) return;
+    const next = results[Math.min(results.length - 1, Math.max(0, active + step))];
+    if (next) setActiveHex(next.hex);
+  };
 
   // "/" jumps to search from anywhere, the way it does in most tools people already use.
   useEffect(() => {
@@ -91,17 +99,17 @@ export function Search({ ramp, onPick }: { ramp: Ramp | null; onPick: (hex: stri
           onChange={(e) => {
             setQuery(e.target.value);
             setOpen(true);
-            setActive(0);
+            setActiveHex(null);
           }}
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
               e.preventDefault();
-              setActive((i) => Math.min(results.length - 1, i + 1));
+              move(1);
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
-              setActive((i) => Math.max(0, i - 1));
+              move(-1);
             } else if (e.key === "Enter") {
               const a = results[active];
               if (a) pick(a);
@@ -135,7 +143,10 @@ export function Search({ ramp, onPick }: { ramp: Ramp | null; onPick: (hex: stri
                 e.preventDefault();
                 pick(a);
               }}
-              onMouseEnter={() => setActive(i)}
+              // Move, not enter: a list that opens under a resting pointer must not steal the highlight.
+              onMouseMove={() => {
+                if (activeHex !== a.hex) setActiveHex(a.hex);
+              }}
             >
               <PlaneGlyph shape={shapeOf(a)} color={ramp ? (a.gnd ? ramp.ground : ramp.at(a.alt)) : "currentColor"} track={a.trk} />
               <span className="search-main">

@@ -13,48 +13,58 @@ import type { Aircraft, CellPayload, TrailPoint } from "@/lib/types";
 
 const USER_AGENT = "overhead-flight-tracker/0.1 (personal, non-commercial)";
 const MIN_GAP_MS = 1100;
-const FRESH_MS = 4000;
+const FRESH_MS = 6000;
+/** A payload from the fallback feed is kept much longer, because that feed has a small daily allowance. */
+const FALLBACK_FRESH_MS = 30_000;
+const FALLBACK_DAILY_BUDGET = 400;
+/** After this many failures in a row the primary feed is left alone for a while. */
+const PRIMARY_TRIP_AFTER = 2;
+const PRIMARY_REST_MS = [30_000, 60_000, 120_000, 300_000];
 const SERVE_STALE_MS = 60_000;
 const UPSTREAM_TIMEOUT_MS = 9000;
 
 const TRAIL_MAX_POINTS = 480;
 const TRAIL_KEEP_MS = 45 * 60_000;
-const TRAIL_MIN_STEP_S = 8;
+const TRAIL_MIN_STEP_S = 10;
 
 type Feed = { name: string; url: (c: Cell) => string };
 
-const FEEDS: Feed[] = [
-  {
-    name: "adsb.fi",
-    url: (c) => `https://opendata.adsb.fi/api/v3/lat/${c.lat}/lon/${c.lon}/dist/${CELL_RADIUS_NM}`,
-  },
-  // Same wire format, much lower daily allowance. Used only when adsb.fi fails.
-  {
-    name: "adsb.lol",
-    url: (c) => `https://api.adsb.lol/v2/point/${c.lat}/${c.lon}/${CELL_RADIUS_NM}`,
-  },
-];
+const PRIMARY: Feed = {
+  name: "adsb.fi",
+  url: (c) => `https://opendata.adsb.fi/api/v3/lat/${c.lat}/lon/${c.lon}/dist/${CELL_RADIUS_NM}`,
+};
+// Same wire format, a few hundred requests a day. A bridge for short outages, nothing more.
+const FALLBACK: Feed = {
+  name: "adsb.lol",
+  url: (c) => `https://api.adsb.lol/v2/point/${c.lat}/${c.lon}/${CELL_RADIUS_NM}`,
+};
 
 type Trail = { pts: TrailPoint[]; seen: number };
 
 type State = {
   queue: Promise<void>;
   lastCall: number;
-  cache: Map<string, { at: number; payload: CellPayload }>;
+  cache: Map<string, { at: number; ttl: number; payload: CellPayload }>;
+  primary: { failures: number; restUntil: number; trips: number };
+  fallback: { day: string; used: number };
   inflight: Map<string, Promise<CellPayload>>;
   trails: Map<string, Trail>;
   lastPrune: number;
 };
 
 // Survive hot reloads in development; in production this is one object per server instance.
-const g = globalThis as typeof globalThis & { __overhead?: State };
-const state: State = (g.__overhead ??= {
+// Defaults are merged in, so a hot reload that adds a field does not meet an older object without it.
+const g = globalThis as typeof globalThis & { __overhead?: Partial<State> };
+const state: State = (g.__overhead = {
   queue: Promise.resolve(),
   lastCall: 0,
   cache: new Map(),
+  primary: { failures: 0, restUntil: 0, trips: 0 },
+  fallback: { day: "", used: 0 },
   inflight: new Map(),
   trails: new Map(),
   lastPrune: 0,
+  ...g.__overhead,
 });
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -76,7 +86,7 @@ export function findCell(id: string): Cell | undefined {
 
 export async function getCell(cell: Cell): Promise<CellPayload> {
   const hit = state.cache.get(cell.id);
-  if (hit && Date.now() - hit.at < FRESH_MS) return hit.payload;
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.payload;
 
   const pending = state.inflight.get(cell.id);
   if (pending) return pending;
@@ -87,22 +97,57 @@ export async function getCell(cell: Cell): Promise<CellPayload> {
 }
 
 async function refresh(cell: Cell): Promise<CellPayload> {
-  let lastError: unknown;
-  for (const feed of FEEDS) {
+  const errors: string[] = [];
+  const store = (feed: Feed, raw: unknown, ttl: number, stale: boolean): CellPayload => {
+    const payload = normalize(cell.id, feed.name, raw);
+    if (stale) payload.stale = true;
+    state.cache.set(cell.id, { at: Date.now(), ttl, payload });
+    recordTrails(payload);
+    return payload;
+  };
+
+  // Primary feed, unless it has just failed repeatedly and is being left alone.
+  if (Date.now() >= state.primary.restUntil) {
     try {
-      const raw = await throttled(() => fetchJson(feed.url(cell)));
-      const payload = normalize(cell.id, feed.name, raw);
-      state.cache.set(cell.id, { at: Date.now(), payload });
-      recordTrails(payload);
-      return payload;
+      const raw = await throttled(() => fetchJson(PRIMARY.url(cell)));
+      state.primary = { failures: 0, restUntil: 0, trips: 0 };
+      return store(PRIMARY, raw, FRESH_MS, false);
     } catch (err) {
-      lastError = err;
+      errors.push(messageOf(err));
+      const p = state.primary;
+      p.failures++;
+      if (p.failures >= PRIMARY_TRIP_AFTER) {
+        const rest = PRIMARY_REST_MS[Math.min(p.trips, PRIMARY_REST_MS.length - 1)] ?? 300_000;
+        p.restUntil = Date.now() + rest;
+        p.trips++;
+        p.failures = 0;
+      }
     }
+  } else {
+    errors.push(`${PRIMARY.name} is resting after repeated failures`);
   }
+
+  // Fallback feed, inside a daily budget. Its payloads are flagged so the page says "Delayed".
+  const today = new Date().toISOString().slice(0, 10);
+  if (state.fallback.day !== today) state.fallback = { day: today, used: 0 };
+  if (state.fallback.used < FALLBACK_DAILY_BUDGET) {
+    state.fallback.used++;
+    try {
+      const raw = await throttled(() => fetchJson(FALLBACK.url(cell)));
+      return store(FALLBACK, raw, FALLBACK_FRESH_MS, true);
+    } catch (err) {
+      errors.push(messageOf(err));
+    }
+  } else {
+    errors.push(`${FALLBACK.name} daily budget is spent`);
+  }
+
   const old = state.cache.get(cell.id);
   if (old && Date.now() - old.at < SERVE_STALE_MS) return { ...old.payload, stale: true };
-  throw lastError instanceof Error ? lastError : new Error("All position feeds failed");
+  throw new Error(errors.join("; "));
 }
+
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : "request failed");
 
 async function fetchJson(url: string): Promise<unknown> {
   const res = await fetch(url, {

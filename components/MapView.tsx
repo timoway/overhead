@@ -300,7 +300,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
       if (forceRoute.current || now - lastRoute > 1000) {
         lastRoute = now;
         forceRoute.current = false;
-        drawRoute(map, sel ? selected : null);
+        drawRoute(map, selected);
       }
     };
 
@@ -311,7 +311,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
       const a = hex ? store.get(hex) : undefined;
       const route = live.current.route;
 
-      if (!a || !hex) {
+      if (!hex) {
         source.setData({ type: "FeatureCollection", features: [] });
         m.origin?.remove();
         m.destination?.remove();
@@ -321,11 +321,18 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
       }
 
       const features: GeoJSON.Feature[] = [];
-      const here = store.position(a);
+      // What we actually saw it fly, coloured by altitude. This stays even while the aircraft
+      // itself is out of range, so a coverage gap does not erase the track.
+      const pts = store.trail(hex);
+      const lastPt = pts[pts.length - 1];
+      const here: [number, number] | null = a ? store.position(a) : lastPt ? [lastPt[2], lastPt[1]] : null;
+      if (!here) {
+        source.setData({ type: "FeatureCollection", features: [] });
+        routeBounds.current = null;
+        return;
+      }
       const bounds = new maplibregl.LngLatBounds(here, here);
 
-      // What we actually saw it fly, coloured by altitude.
-      const pts = store.trail(hex);
       let run: [number, number][] = [];
       let runBand = -1;
       let prevT = 0;
@@ -354,10 +361,10 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
         bounds.extend([lon, lat]);
         prevT = t;
       }
-      run.push(here);
+      if (a) run.push(here);
       flush();
 
-      if (route) {
+      if (route && a) {
         const first = pts[0];
         const start: [number, number] = first ? [first[2], first[1]] : here;
         const o = route.origin;
@@ -417,14 +424,11 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
   }, []);
 
   /* Theme: rebuild the style from the new tokens. */
-  const firstTheme = useRef(true);
+  const styledFor = useRef(props.theme);
   useEffect(() => {
-    if (firstTheme.current) {
-      firstTheme.current = false;
-      return;
-    }
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || styledFor.current === props.theme) return;
+    styledFor.current = props.theme;
     map.setStyle(buildStyle(readPalette()), { diff: false });
   }, [props.theme]);
 

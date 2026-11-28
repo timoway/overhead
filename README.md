@@ -54,15 +54,24 @@ Positions come from hobbyists with antennas. Coverage is good over land and thin
 
 The feed answers one question: "which aircraft are within 250 NM of this point?" Six overlapping circles cover the Southeast (`lib/config.ts`).
 
-- The browser asks this app, never the feed. It asks only for the circles that touch the visible map, plus the home circle, in rotation.
-- The server (`lib/server/feed.ts`) puts every upstream call through one queue with a 1.1 second gap, caches each circle for 4 seconds, and shares one upstream call between simultaneous requests.
+- The browser asks this app, never the feed. It asks only for the circles that touch the visible map, plus the home circle and the circle holding the selected aircraft, in rotation.
+- The server (`lib/server/feed.ts`) puts every upstream call through one queue with a 1.1 second gap, caches each circle for 6 seconds, and shares one upstream call between simultaneous requests.
 - Responses carry `s-maxage`, so a CDN in front absorbs extra viewers.
 
-One viewer looking at Florida causes one upstream request every 5 seconds. Ten viewers cause the same.
+What that costs the feed, per server:
+
+| Situation | Upstream requests |
+| --- | --- |
+| One viewer, default view (four circles) | One every 2 seconds |
+| The same tab, no input for three minutes | One every 6 seconds |
+| Tab hidden or laptop asleep | None |
+| Many viewers | Never more than one every 1.1 seconds, in practice about one every 1.5 |
+
+If adsb.fi fails twice in a row, the server leaves it alone for 30 seconds, then longer, and bridges the gap with adsb.lol. The bridge is capped at 400 requests a day and its answers are held for 30 seconds, so the page says "Delayed" rather than "Live" while it lasts.
 
 ## Routes are a best guess
 
-A route is a lookup of the callsign in a schedule database. Flight numbers get reused, aircraft fly several legs a day, and flights divert. Overhead draws the route only when the aircraft is near the line between the two airports and not pointed away from the destination. Otherwise it says so and draws nothing. Private flights have no published route; you get the observed track only.
+A route is a lookup of the callsign in a schedule database. Flight numbers get reused, aircraft fly several legs a day, and flights divert. Overhead draws the route only when the aircraft is near the line between the two airports and not pointed away from the destination, and it re-checks on every update. Otherwise it says so and draws nothing. Private flights have no published route; you get the observed track only.
 
 ## Make it about somewhere else
 
@@ -83,7 +92,8 @@ tokens.css           every colour, size and face, for both charts
 
 ## Known limits
 
-- **Track history is short.** The browser remembers what it has seen since the tab opened, and the server remembers about 45 minutes while someone is watching. Nothing is written to disk.
+- **Track history is short.** The browser and the server each remember about 45 minutes of what they have seen while someone is watching. A track survives a gap in coverage. Nothing is written to disk.
+- **Airports are pointer-only.** Aircraft can be reached by keyboard through search and the nearest list; airport details need a click or tap.
 - **No schedules.** There are no gates, delays or arrival boards. That data is commercial.
 - **Hosting is untested.** The app runs as a normal Next.js server. On serverless hosting the track memory is per instance, and it is not yet known whether adsb.fi answers requests from cloud data-centre addresses.
 - **Some aircraft are not shown by anyone.** Operators can ask to be hidden, and the feed already filters some.

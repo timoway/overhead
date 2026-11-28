@@ -46,14 +46,45 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
   const version = useStoreVersion();
   useNow(1000);
   const a = store.get(hex);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const [copied, setCopied] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
 
   useEffect(() => {
-    if (!copied) return;
-    const id = setTimeout(() => setCopied(false), 1600);
+    if (copied === "no") return;
+    const id = setTimeout(() => setCopied("no"), 1800);
     return () => clearTimeout(id);
   }, [copied]);
+
+  // Move focus into the panel when it opens with focus nowhere useful (a map click, a search pick,
+  // a list row that just unmounted). A row that is still focused keeps it, so the list stays browsable.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body || active.classList.contains("maplibregl-canvas")) {
+      panel.current?.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const copyLink = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(url);
+      else {
+        // Plain-http origins (a phone on the LAN) have no clipboard API.
+        const field = document.createElement("textarea");
+        field.value = url;
+        field.style.position = "fixed";
+        field.style.opacity = "0";
+        document.body.append(field);
+        field.select();
+        const ok = document.execCommand("copy");
+        field.remove();
+        if (!ok) throw new Error("copy refused");
+      }
+      setCopied("yes");
+    } catch {
+      setCopied("failed");
+    }
+  };
 
   const profile = useMemo(() => {
     const pts = store.trail(hex).filter((p) => p[3] >= -1);
@@ -75,11 +106,11 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
 
   if (!a) {
     return (
-      <aside className="detail" aria-label="Selected aircraft">
+      <aside ref={panel} tabIndex={-1} className="detail" aria-label="Selected aircraft, not in range">
         <header className="detail-head">
           <div>
             <h2 className="callsign">{hex.toUpperCase()}</h2>
-            <p className="detail-sub">Not in range right now. It may have landed or left coverage.</p>
+            <p className="detail-sub">Not in range right now. It may have landed or flown out of receiver coverage. Its track stays on the map.</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <CloseGlyph />
@@ -111,7 +142,7 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
   }
 
   return (
-    <aside className="detail" aria-label={`Selected aircraft ${labelOf(a)}`}>
+    <aside ref={panel} tabIndex={-1} className="detail" aria-label={`Selected aircraft ${labelOf(a)}`}>
       <header className="detail-head">
         <div>
           <h2 className="callsign">
@@ -120,7 +151,7 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
           </h2>
           <p className="detail-sub">{sub || "No registry details broadcast"}</p>
         </div>
-        <button ref={closeRef} type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
           <CloseGlyph />
         </button>
       </header>
@@ -253,22 +284,13 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
 
       <div className="actions">
         <button type="button" className="btn" aria-pressed={follow} onClick={() => onFollow(!follow)}>
-          {follow ? "Following" : "Follow"}
+          Follow
         </button>
         <button type="button" className="btn" onClick={onFitRoute}>
           {route.status === "ok" ? "Whole route" : "Whole track"}
         </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            navigator.clipboard?.writeText(window.location.href).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            );
-          }}
-        >
-          {copied ? "Link copied" : "Copy link"}
+        <button type="button" className="btn" onClick={copyLink}>
+          {copied === "yes" ? "Link copied" : copied === "failed" ? "Copy from address bar" : "Copy link"}
         </button>
       </div>
     </aside>

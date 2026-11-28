@@ -56,6 +56,10 @@ export default function Tracker() {
   const [inView, setInView] = useState(0);
   const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; route: FlightRoute | null } | null>(null);
   const pendingFly = useRef<string | null>(null);
+  /** Last known position of the selected aircraft, so its cell stays polled when the map is elsewhere. */
+  const focus = useRef<{ lat: number; lon: number } | null>(null);
+  /** What had focus when the detail panel opened, to hand focus back when it closes. */
+  const opener = useRef<HTMLElement | null>(null);
 
   /* Restore what the viewer chose last time, and any aircraft named in the link. */
   useEffect(() => {
@@ -75,7 +79,7 @@ export default function Tracker() {
     }
   }, []);
 
-  useEffect(() => startPolling(() => box.current), []);
+  useEffect(() => startPolling(() => box.current, () => focus.current), []);
 
   const applyTheme = (next: Theme) => {
     document.documentElement.dataset.theme = next;
@@ -89,6 +93,20 @@ export default function Tracker() {
   };
 
   const select = useCallback((hex: string | null, fly = false) => {
+    const active = document.activeElement;
+    if (hex) {
+      if (active instanceof HTMLElement && active !== document.body && !active.closest(".detail")) opener.current = active;
+    } else {
+      // Closing: give focus back to whatever opened the panel, or to the map if that is gone.
+      const back = opener.current;
+      opener.current = null;
+      focus.current = null;
+      requestAnimationFrame(() => {
+        // Not back into the search box: on a phone that would raise the keyboard over the map.
+        if (back?.isConnected && back.tagName !== "INPUT") back.focus({ preventScroll: true });
+        else document.querySelector<HTMLElement>(".maplibregl-canvas")?.focus({ preventScroll: true });
+      });
+    }
     setSelected(hex);
     setFollow(false);
     const url = new URL(window.location.href);
@@ -122,15 +140,20 @@ export default function Tracker() {
     const hex = pendingFly.current;
     if (!hex) return;
     const a = store.get(hex);
-    if (!a) return;
+    // The map loads in its own chunk; wait for it rather than drop the request.
+    if (!a || !map.current) return;
     pendingFly.current = null;
     const [lon, lat] = store.position(a);
-    map.current?.flyTo(lon, lat);
+    map.current.flyTo(lon, lat);
   }, [version]);
 
-  /* Trail history the server may have from before this tab opened. */
+  const sel = selected ? store.get(selected) : undefined;
+  const present = Boolean(sel);
+  if (sel) focus.current = { lat: sel.lat, lon: sel.lon };
+
+  /* Trail history the server may have: from before this tab opened, or from a gap while it was away. */
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || !present) return;
     let cancelled = false;
     fetch(`/api/trail/${selected}`)
       .then((r) => (r.ok ? (r.json() as Promise<TrailPayload>) : null))
@@ -143,10 +166,9 @@ export default function Tracker() {
     return () => {
       cancelled = true;
     };
-  }, [selected]);
+  }, [selected, present]);
 
   /* Scheduled route for the selected callsign. */
-  const sel = selected ? store.get(selected) : undefined;
   const callsign = sel ? routableCallsign(sel) : null;
   useEffect(() => {
     if (!callsign) {
@@ -179,9 +201,10 @@ export default function Tracker() {
     return plausible(lookup.route, sel)
       ? { status: "ok", route: lookup.route }
       : { status: "mismatch", route: lookup.route };
-    // `sel` is a live object; only its identity and the lookup decide this.
+    // `sel` is a live, mutable object: re-check on every poll, because an aircraft that was
+    // plausibly on its route a minute ago may have turned away from it since.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel?.hex, callsign, lookup]);
+  }, [sel?.hex, callsign, lookup, version]);
 
   const drawnRoute = routeState.status === "ok" ? routeState.route : null;
 
@@ -242,7 +265,11 @@ export default function Tracker() {
         <button type="button" className="icon-btn" onClick={() => map.current?.zoomOut()} aria-label="Zoom out">
           <MinusGlyph />
         </button>
-        <button type="button" className="icon-btn" onClick={() => map.current?.goHome()} aria-label={`Centre on ${HOME.short}`}>
+        <button type="button" className="icon-btn" onClick={() => {
+            setFollow(false);
+            map.current?.goHome();
+          }}
+          aria-label={`Centre on ${HOME.short}`}>
           <HomeGlyph />
         </button>
         <button

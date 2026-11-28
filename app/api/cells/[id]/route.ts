@@ -12,7 +12,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     return Response.json(payload, {
       headers: {
         // Let a CDN absorb concurrent viewers: one upstream call serves everyone for a few seconds.
-        "cache-control": "public, max-age=0, s-maxage=4, stale-while-revalidate=8",
+        "cache-control": "public, max-age=0, s-maxage=5, stale-while-revalidate=10",
       },
     });
   } catch (err) {

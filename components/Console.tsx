@@ -67,11 +67,14 @@ export function Console({ ramp, selected, hidden, inView, compact, onPick, onTog
     <aside className="console" aria-label="Aircraft near home">
       <header className="console-head">
         <h1 className="wordmark">Overhead</h1>
-        <p className={`status status-${state}`} role="status">
+        <p className={`status status-${state}`}>
           <span className="status-dot" aria-hidden="true" />
-          {stateLabel}
+          {/* Only the state word is a live region; a ticking counter would be read out every second. */}
+          <span role="status">{stateLabel}</span>
           {state !== "connecting" && state !== "live" && status.lastOk > 0 && (
-            <span className="status-age"> · {Math.round(sinceOk)} s</span>
+            <span className="status-age" aria-hidden="true">
+              · {Math.round(sinceOk)} s
+            </span>
           )}
         </p>
       </header>
@@ -120,7 +123,7 @@ export function Console({ ramp, selected, hidden, inView, compact, onPick, onTog
                       <button
                         type="button"
                         className={`near-row${a.hex === selected ? " is-selected" : ""}`}
-                        aria-pressed={a.hex === selected}
+                        aria-current={a.hex === selected ? "true" : undefined}
                         onClick={() => pick(a.hex)}
                       >
                         <PlaneGlyph shape={shapeOf(a)} color={ramp ? ramp.at(a.alt) : "currentColor"} track={a.trk} />

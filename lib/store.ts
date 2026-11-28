@@ -9,6 +9,12 @@ import type { Aircraft, CellPayload, TrailPoint } from "@/lib/types";
 const DROP_AFTER_MS = 50_000;
 const MAX_EXTRAPOLATE_S = 25;
 const TRAIL_MAX = 480;
+/** A trail outlives the aircraft record: a coverage gap should not erase what was already seen. */
+const TRAIL_KEEP_S = 45 * 60;
+/** After a pause (hidden tab, sleeping laptop) every cell gets a chance to report before anything is dropped. */
+const PAUSE_MS = 30_000;
+const RESUME_GRACE_MS = 20_000;
+const OFFSET_WINDOW_MS = 60_000;
 
 export type Status = {
   /** Wall-clock ms of the last successful poll; 0 before the first one. */
@@ -25,8 +31,16 @@ const aircraft = new Map<string, Aircraft>();
 const trails = new Map<string, number[]>();
 const listeners = new Set<Listener>();
 let version = 0;
-/** Smallest observed (local clock − feed clock). The freshest response defines the true offset. */
-let clockOffset = Number.POSITIVE_INFINITY;
+/**
+ * (local clock − feed clock) for recent responses. The smallest one in the window is the true
+ * offset: a cached response only ever makes the difference look larger. A window, not an
+ * all-time minimum, so a stepped system clock corrects itself within a minute.
+ */
+let offsetSamples: { at: number; offset: number }[] = [];
+let clockOffset = 0;
+let lastIngest = 0;
+let graceUntil = 0;
+let lastTrailSweep = 0;
 let status: Status = { lastOk: 0, error: null, stale: false, source: "" };
 
 function emit() {
@@ -49,7 +63,14 @@ export const store = {
 
   ingest(payload: CellPayload) {
     const received = Date.now();
-    clockOffset = Math.min(clockOffset, received - payload.now);
+    if (lastIngest && received - lastIngest > PAUSE_MS) {
+      graceUntil = received + RESUME_GRACE_MS;
+      offsetSamples = [];
+    }
+    lastIngest = received;
+    offsetSamples.push({ at: received, offset: received - payload.now });
+    offsetSamples = offsetSamples.filter((x) => received - x.at <= OFFSET_WINDOW_MS);
+    clockOffset = Math.min(...offsetSamples.map((x) => x.offset));
     for (const a of payload.ac) {
       const prev = aircraft.get(a.hex);
       // Cells overlap. Keep whichever report carries the newer position.
@@ -78,7 +99,7 @@ export const store = {
   },
 
   /** Feed-clock "now", in ms. */
-  feedNow: () => Date.now() - (Number.isFinite(clockOffset) ? clockOffset : 0),
+  feedNow: () => Date.now() - clockOffset,
 
   /** Seconds since this aircraft's position was measured. */
   age(a: Aircraft): number {
@@ -135,11 +156,19 @@ function pushTrail(a: Aircraft) {
 }
 
 function prune() {
+  const wall = Date.now();
+  if (wall < graceUntil) return;
   const now = store.feedNow();
   for (const [hex, a] of aircraft) {
-    if (now - a.t > DROP_AFTER_MS) {
-      aircraft.delete(hex);
-      trails.delete(hex);
+    if (now - a.t > DROP_AFTER_MS) aircraft.delete(hex);
+  }
+  // Trails expire on their own clock, by the age of their newest point.
+  if (wall - lastTrailSweep > 60_000) {
+    lastTrailSweep = wall;
+    const cutoff = now / 1000 - TRAIL_KEEP_S;
+    for (const [hex, flat] of trails) {
+      const newest = flat[flat.length - 4] ?? 0;
+      if (newest < cutoff && !aircraft.has(hex)) trails.delete(hex);
     }
   }
 }

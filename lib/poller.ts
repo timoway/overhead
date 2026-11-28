@@ -7,34 +7,65 @@ export type Box = { west: number; south: number; east: number; north: number };
 
 const HOME_CELL = CELLS[0] as Cell;
 
-/** Cells whose circle touches the visible map, plus the home cell so "nearest to home" always works. */
-export function cellsFor(box: Box | null): Cell[] {
-  if (!box) return [HOME_CELL];
-  const visible = CELLS.filter((c) => {
-    const lat = Math.min(box.north, Math.max(box.south, c.lat));
-    const lon = Math.min(box.east, Math.max(box.west, c.lon));
-    return distanceNm(c.lat, c.lon, lat, lon) <= CELL_RADIUS_NM;
-  });
-  if (!visible.some((c) => c.id === HOME_CELL.id)) visible.unshift(HOME_CELL);
+export type Point = { lat: number; lon: number };
+
+/**
+ * Cells whose circle touches the visible map, plus the home cell (so "nearest to home" always
+ * works) and the cell holding the selected aircraft (so it is not dropped just because you panned away).
+ */
+export function cellsFor(box: Box | null, focus: Point | null = null): Cell[] {
+  const wanted = new Set<string>([HOME_CELL.id]);
+  if (box) {
+    for (const c of CELLS) {
+      const lat = Math.min(box.north, Math.max(box.south, c.lat));
+      const lon = Math.min(box.east, Math.max(box.west, c.lon));
+      if (distanceNm(c.lat, c.lon, lat, lon) <= CELL_RADIUS_NM) wanted.add(c.id);
+    }
+  }
+  if (focus) {
+    let best: Cell | null = null;
+    let bestNm = CELL_RADIUS_NM;
+    for (const c of CELLS) {
+      const nm = distanceNm(c.lat, c.lon, focus.lat, focus.lon);
+      if (nm <= bestNm) {
+        best = c;
+        bestNm = nm;
+      }
+    }
+    if (best) wanted.add(best.id);
+  }
+  const cells = CELLS.filter((c) => wanted.has(c.id));
+  if (!box) return cells;
   // Start each cycle nearest the middle of the screen.
   const midLat = (box.north + box.south) / 2;
   const midLon = (box.east + box.west) / 2;
-  return visible.sort(
+  return cells.sort(
     (a, b) => distanceNm(a.lat, a.lon, midLat, midLon) - distanceNm(b.lat, b.lon, midLat, midLon),
   );
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+const IDLE_AFTER_MS = 3 * 60_000;
+
 /**
- * Poll the visible cells in rotation until `stop()` is called.
- * One cell on screen refreshes every 5 s; six on screen refresh every 8 s each.
- * The server enforces the real upstream limit; this just avoids asking for nothing.
+ * Poll the wanted cells in rotation until `stop()` is called.
+ *
+ * Pace: one cell every 2 s, or every 6 s when only one cell is wanted. After three minutes
+ * without any input the pace drops to a third, and a hidden tab does not poll at all.
+ * The server enforces the real upstream limit; this keeps an idle tab from leaning on it.
  */
-export function startPolling(getBox: () => Box | null): () => void {
+export function startPolling(getBox: () => Box | null, getFocus: () => Point | null = () => null): () => void {
   let stopped = false;
   let turn = 0;
   let failures = 0;
+  let lastInput = Date.now();
+
+  const onInput = () => {
+    lastInput = Date.now();
+  };
+  const inputEvents = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"] as const;
+  for (const name of inputEvents) window.addEventListener(name, onInput, { passive: true });
 
   const waitVisible = () =>
     new Promise<void>((resolve) => {
@@ -52,7 +83,7 @@ export function startPolling(getBox: () => Box | null): () => void {
     while (!stopped) {
       await waitVisible();
       if (stopped) break;
-      const cells = cellsFor(getBox());
+      const cells = cellsFor(getBox(), getFocus());
       const cell = cells[turn++ % cells.length] ?? HOME_CELL;
       const started = Date.now();
       try {
@@ -70,13 +101,15 @@ export function startPolling(getBox: () => Box | null): () => void {
         failures++;
         store.fail(err instanceof Error ? err.message : "Network error");
       }
-      const gap = failures ? Math.min(20_000, 2500 * failures) : Math.max(1300, 5000 / cells.length);
+      const idle = Date.now() - lastInput > IDLE_AFTER_MS ? 3 : 1;
+      const gap = failures ? Math.min(20_000, 2500 * failures) : Math.max(2000, 6000 / cells.length) * idle;
       await sleep(Math.max(0, gap - (Date.now() - started)));
     }
   })();
 
   return () => {
     stopped = true;
+    for (const name of inputEvents) window.removeEventListener(name, onInput);
   };
 }
 
