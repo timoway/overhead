@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Ramp } from "@/lib/altitude";
+import { ALT_STOPS, type Ramp } from "@/lib/altitude";
 import { labelOf, shapeOf } from "@/lib/classify";
 import { HOME } from "@/lib/config";
 import {
@@ -244,8 +244,16 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
       {profile && (
         <figure className="profile">
           <svg viewBox="0 0 100 32" preserveAspectRatio="none" role="img" aria-label="Altitude over the tracked part of the flight">
+            {/* The line takes the altitude ramp top to bottom, so the chart and the track on the map agree. */}
+            <defs>
+              <linearGradient id="profile-ramp" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="2">
+                {profileStops(profile.top, ramp).map(([offset, color]) => (
+                  <stop key={offset} offset={offset} stopColor={color} />
+                ))}
+              </linearGradient>
+            </defs>
             <path d="M0 30.5H100" className="profile-base" />
-            <path d={profile.d} className="profile-line" />
+            <path d={profile.d} className="profile-line" stroke="url(#profile-ramp)" />
           </svg>
           <figcaption className="num">
             Altitude, last {fmtDuration(profile.minutes)} · peak {fmtInt(profile.top)} ft
@@ -297,4 +305,11 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
       </div>
     </aside>
   );
+}
+
+/** Gradient stops for a chart whose top edge is `top` feet. */
+function profileStops(top: number, ramp: Ramp | null): [number, string][] {
+  if (!ramp) return [[0, "currentColor"]];
+  const inside = ALT_STOPS.filter((ft) => ft > 0 && ft < top).map((ft): [number, string] => [ft / top, ramp.at(ft)]);
+  return [[0, ramp.at(0)], ...inside, [1, ramp.at(top)]];
 }

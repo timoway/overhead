@@ -1,8 +1,9 @@
 "use client";
 
 import { WATCH } from "@/lib/config";
-import { alertPlace, alertTitle, type WatchAlert } from "@/lib/alerts";
+import { alertPlace, type WatchAlert } from "@/lib/alerts";
 import { titleCase } from "@/lib/format";
+import { watchShort } from "@/lib/watch";
 import { CloseGlyph } from "./Glyphs";
 
 type Props = {
@@ -19,22 +20,23 @@ export function Alerts({ alerts, onShow, onDismiss }: Props) {
   return (
     <div className="alerts">
       {alerts.map((al) => (
-        <section key={al.id} className="watch-alert" role="alert" aria-label={`${WATCH.label} alert`}>
-          <p className="watch-alert-kind">
-            {alertTitle(al)} · <time dateTime={new Date(al.at).toISOString()}>{clock.format(al.at)}</time>
-          </p>
+        <section key={al.id} className="banner" role="alert" aria-label={`${WATCH.label} alert`}>
+          <i className="pip" aria-hidden="true" />
+          <div className="banner-text">
+            <p className="banner-title">
+              {WATCH.label} · <span>{al.kind === "takeoff" ? "took off" : "in the air"}</span>
+            </p>
+            <p className="banner-sub num">
+              {[al.label, al.desc && titleCase(al.desc), watchShort(al.owner), alertPlace(al), clock.format(al.at)]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
+          <button type="button" className="btn" onClick={() => onShow(al)}>
+            Show
+          </button>
           <button type="button" className="icon-btn" onClick={() => onDismiss(al.id)} aria-label={`Dismiss the alert for ${al.label}`}>
             <CloseGlyph />
-          </button>
-          <p className="watch-alert-main">
-            <b>{al.label}</b>
-            {al.desc && <span>{titleCase(al.desc)}</span>}
-          </p>
-          <p className="watch-alert-sub">
-            {al.owner} · {alertPlace(al)}
-          </p>
-          <button type="button" className="btn" onClick={() => onShow(al)}>
-            Show on map
           </button>
         </section>
       ))}

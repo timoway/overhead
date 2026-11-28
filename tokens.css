@@ -1,59 +1,65 @@
-/* Hallmark · macrostructure: bespoke (full-bleed map instrument, two docked panels) · tone: technical, chart-like
- * theme: custom · vibe: "aeronautical sectional chart, navy ink on cream"
- * paper: oklch(96.5% 0.012 90) · accent: oklch(52% 0.22 352) chart magenta
- * display: IBM Plex Sans Condensed · body: IBM Plex Sans · mono: IBM Plex Mono
- * axes: light / grotesk-sans / chromatic-other (magenta) · nav: none (app) · footer: none (app)
+/* Hallmark · macrostructure: bespoke (full-bleed map instrument, two docked panels) · tone: technical, calm
+ * theme: custom · vibe: "Biscayne dusk, neon restraint, mission-display calm"
+ * paper: oklch(17.5% 0.035 285) · accent: oklch(72% 0.2 352) flamingo · second signal: oklch(85% 0.115 200) aqua
+ * display: Josefin Sans · body: IBM Plex Sans · mono: IBM Plex Mono
+ * axes: dark / geometric-sans / chromatic-other (pink) · nav: none (app) · footer: none (app)
  * pre-emit critique: P5 H4 E4 S5 R4 V5
+ *
+ * One theme. Pink means "look here": alerts, home, the line to the destination.
+ * Aqua means "the system works": live, focus, switched on. Selection is white brackets,
+ * so it never fights the altitude colours.
  */
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
-  /* Surfaces and ink — "chart" (day) */
-  --color-paper: oklch(96.5% 0.012 90);
-  --color-paper-2: oklch(93.8% 0.015 90);
-  --color-paper-3: oklch(90.5% 0.018 90);
-  --color-rule: oklch(82% 0.018 90);
-  --color-rule-strong: oklch(64% 0.022 255);
-  --color-muted: oklch(46% 0.028 256);
-  --color-ink: oklch(24% 0.04 258);
-  --color-accent: oklch(52% 0.22 352);
-  --color-accent-ink: oklch(97% 0.012 90);
-  --color-focus: oklch(52% 0.22 352);
-  --color-warn: oklch(53% 0.2 28);
-  --color-live: oklch(56% 0.14 150);
-  --color-shadow: oklch(24% 0.04 258 / 0.16);
+  /* Surfaces and ink */
+  --color-paper: oklch(17.5% 0.035 285);
+  --color-paper-2: oklch(21% 0.04 285);
+  --color-paper-3: oklch(25.5% 0.045 285);
+  --color-rule: oklch(32% 0.045 285);
+  --color-rule-strong: oklch(52% 0.06 285);
+  --color-muted: oklch(74% 0.035 285);
+  --color-ink: oklch(94% 0.015 320);
+  --color-accent: oklch(72% 0.2 352);
+  --color-accent-ink: oklch(16% 0.035 285);
+  --color-accent-2: oklch(85% 0.115 200);
+  --color-focus: oklch(85% 0.115 200);
+  --color-warn: oklch(74% 0.16 30);
+  --color-live: oklch(86% 0.14 175);
+  --color-shadow: oklch(8% 0.03 285 / 0.55);
 
-  /* Base map */
-  --map-land: oklch(94.6% 0.02 92);
-  --map-wood: oklch(91.6% 0.034 128);
-  --map-water: oklch(87.5% 0.038 228);
-  --map-water-line: oklch(76% 0.05 232);
-  --map-road: oklch(86% 0.022 78);
-  --map-road-major: oklch(76% 0.045 62);
-  --map-boundary: oklch(60% 0.035 285);
-  --map-runway: oklch(42% 0.03 258);
-  --map-label: oklch(36% 0.035 258);
-  --map-label-minor: oklch(50% 0.028 258);
-  --map-label-water: oklch(50% 0.075 236);
-  --map-halo: oklch(96% 0.014 92);
-  --map-grid: oklch(80% 0.03 232);
-  --map-ring: oklch(60% 0.13 352);
-  --map-airport: oklch(38% 0.09 262);
-  --map-icon-outline: oklch(22% 0.04 258);
+  /* Base map: water is the darkest surface, land one step lighter */
+  --map-land: oklch(20.5% 0.04 290);
+  --map-wood: oklch(21.5% 0.035 200);
+  --map-water: oklch(14% 0.035 278);
+  --map-water-line: oklch(44% 0.065 215);
+  --map-road: oklch(25% 0.04 290);
+  --map-road-major: oklch(31% 0.06 335);
+  --map-boundary: oklch(42% 0.06 300);
+  --map-runway: oklch(72% 0.03 285);
+  --map-label: oklch(80% 0.03 290);
+  --map-label-minor: oklch(64% 0.035 290);
+  --map-label-water: oklch(58% 0.07 215);
+  --map-halo: oklch(14% 0.035 278);
+  --map-grid: oklch(26% 0.05 265);
+  --map-ring: oklch(46% 0.07 200);
+  --map-airport: oklch(82% 0.06 290);
+  --map-icon-outline: oklch(10% 0.03 285);
+  --map-reticle: oklch(94% 0.015 320);
 
-  /* Altitude ramp: ground, then six stops from the surface to 40,000 ft */
-  --alt-ground: oklch(56% 0.012 258);
-  --alt-0: oklch(60% 0.18 42);
-  --alt-1: oklch(70% 0.15 78);
-  --alt-2: oklch(66% 0.16 128);
-  --alt-3: oklch(62% 0.12 180);
-  --alt-4: oklch(56% 0.14 238);
-  --alt-5: oklch(46% 0.18 282);
+  /* Altitude ramp: the dusk sky, read from the horizon up. The hue turns one way only. */
+  --alt-ground: oklch(60% 0.02 285);
+  --alt-0: oklch(87% 0.15 88); /* surface    gold       */
+  --alt-1: oklch(79% 0.14 50); /* 4,000 ft   coral      */
+  --alt-2: oklch(75% 0.15 12); /* 10,000 ft  rose       */
+  --alt-3: oklch(72% 0.17 328); /* 18,000 ft  orchid     */
+  --alt-4: oklch(74% 0.13 278); /* 28,000 ft  periwinkle */
+  --alt-5: oklch(86% 0.12 205); /* 40,000 ft  aqua       */
 
-  /* Type */
-  --font-display: var(--font-plex-condensed), "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
-  --font-body: var(--font-plex-sans), "IBM Plex Sans", sans-serif;
+  /* Type: display in capitals only, every number in mono */
+  --font-display: var(--font-josefin), "Josefin Sans", "Century Gothic", "Avenir Next", sans-serif;
+  --font-body: var(--font-plex-sans), "IBM Plex Sans", "Helvetica Neue", sans-serif;
   --font-mono: var(--font-plex-mono), "IBM Plex Mono", ui-monospace, monospace;
 
   --text-2xs: 0.6875rem; /* 11 */
@@ -62,7 +68,6 @@
   --text-md: 0.9375rem; /* 15 */
   --text-lg: 1.125rem; /* 18 */
   --text-xl: 1.5rem; /* 24 */
-  --text-2xl: 2.25rem; /* 36 */
 
   /* 4 pt spacing */
   --space-2xs: 0.125rem;
@@ -71,68 +76,20 @@
   --space-md: 0.75rem;
   --space-lg: 1rem;
   --space-xl: 1.5rem;
-  --space-2xl: 2rem;
 
   --radius-sm: 2px;
-  --radius-md: 4px;
   --radius-pill: 999px;
   --rule-hair: 1px;
+  --rule-horizon: 2px;
 
   --panel-width: 19.5rem;
   --detail-width: 22rem;
 
   --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
-  --ease-in: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  --ease-in-out: cubic-bezier(0.65, 0.05, 0.36, 1);
   --dur-fast: 120ms;
   --dur-med: 220ms;
 
-  --z-map: 0;
   --z-tools: 5;
   --z-panel: 10;
   --z-pop: 20;
-}
-
-/* "Night" — the same chart with the ink and the paper swapped. */
-:root[data-theme="night"] {
-  color-scheme: dark;
-
-  --color-paper: oklch(19% 0.028 258);
-  --color-paper-2: oklch(22.5% 0.03 258);
-  --color-paper-3: oklch(26% 0.032 258);
-  --color-rule: oklch(33% 0.03 258);
-  --color-rule-strong: oklch(50% 0.03 255);
-  --color-muted: oklch(72% 0.022 250);
-  --color-ink: oklch(93% 0.012 90);
-  --color-accent: oklch(70% 0.19 352);
-  --color-accent-ink: oklch(17% 0.03 258);
-  --color-focus: oklch(74% 0.17 352);
-  --color-warn: oklch(72% 0.17 32);
-  --color-live: oklch(74% 0.15 150);
-  --color-shadow: oklch(8% 0.02 258 / 0.5);
-
-  --map-land: oklch(22% 0.026 258);
-  --map-wood: oklch(23.5% 0.03 200);
-  --map-water: oklch(15.5% 0.03 252);
-  --map-water-line: oklch(30% 0.04 245);
-  --map-road: oklch(28% 0.025 258);
-  --map-road-major: oklch(36% 0.03 70);
-  --map-boundary: oklch(46% 0.04 285);
-  --map-runway: oklch(70% 0.02 250);
-  --map-label: oklch(78% 0.02 250);
-  --map-label-minor: oklch(62% 0.022 250);
-  --map-label-water: oklch(56% 0.06 238);
-  --map-halo: oklch(17% 0.028 258);
-  --map-grid: oklch(29% 0.035 245);
-  --map-ring: oklch(55% 0.12 352);
-  --map-airport: oklch(80% 0.07 250);
-  --map-icon-outline: oklch(12% 0.025 258);
-
-  --alt-ground: oklch(62% 0.015 258);
-  --alt-0: oklch(72% 0.17 45);
-  --alt-1: oklch(82% 0.15 82);
-  --alt-2: oklch(80% 0.17 130);
-  --alt-3: oklch(78% 0.12 182);
-  --alt-4: oklch(72% 0.13 238);
-  --alt-5: oklch(68% 0.16 290);
 }

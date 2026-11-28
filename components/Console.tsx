@@ -10,7 +10,7 @@ import { useNow } from "@/lib/hooks";
 import { store } from "@/lib/store";
 import { useStoreVersion } from "@/lib/useStore";
 import type { Aircraft } from "@/lib/types";
-import { watchOwner, watchShort } from "@/lib/watch";
+import { isWatched, watchOwner, watchShort } from "@/lib/watch";
 import { ChevronGlyph, PlaneGlyph } from "./Glyphs";
 import { Search } from "./Search";
 
@@ -94,12 +94,13 @@ export function Console({ ramp, selected, hidden, inView, compact, notify, onPic
           {/* Only the state word is a live region; a ticking counter would be read out every second. */}
           <span role="status">{stateLabel}</span>
           {state !== "connecting" && state !== "live" && status.lastOk > 0 && (
-            <span className="status-age" aria-hidden="true">
+            <span aria-hidden="true">
               · {Math.round(sinceOk)} s
             </span>
           )}
         </p>
       </header>
+      <div className="horizon" aria-hidden="true" />
 
       <Search ramp={ramp} onPick={pick} />
 
@@ -152,6 +153,7 @@ export function Console({ ramp, selected, hidden, inView, compact, notify, onPic
                         <span className="near-id">
                           <b>{labelOf(a)}</b>
                           <span>{a.type ?? "—"}</span>
+                          {isWatched(a) && <i className="pip" title={WATCH.label} />}
                         </span>
                         <span className="near-where num">
                           {fmtDistance(nm)} <span className="near-brg">{compassPoint(brg)}</span>
@@ -226,7 +228,13 @@ export function Console({ ramp, selected, hidden, inView, compact, notify, onPic
               {GROUPS.map((g) => {
                 const on = !hidden.has(g.id);
                 return (
-                  <button key={g.id} type="button" className="chip" aria-pressed={on} onClick={() => onToggleGroup(g.id)}>
+                  <button
+                    key={g.id}
+                    type="button"
+                    className={`chip${g.id === "watch" ? " chip-watch" : ""}`}
+                    aria-pressed={on}
+                    onClick={() => onToggleGroup(g.id)}
+                  >
                     {g.label}
                     <span className="num">{fmtInt(counts[g.id])}</span>
                   </button>

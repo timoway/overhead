@@ -39,17 +39,6 @@ export const HomeGlyph = () => (
     <path d="M8 1.5v2.6M8 11.9v2.6M1.5 8h2.6M11.9 8h2.6" />
   </Glyph>
 );
-export const SunGlyph = () => (
-  <Glyph>
-    <circle cx="8" cy="8" r="2.8" />
-    <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" />
-  </Glyph>
-);
-export const MoonGlyph = () => (
-  <Glyph>
-    <path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" />
-  </Glyph>
-);
 export const CloseGlyph = () => (
   <Glyph>
     <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />

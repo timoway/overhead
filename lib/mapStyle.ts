@@ -6,7 +6,7 @@ import { circle, destination } from "@/lib/geo";
 /**
  * The base map is drawn from OpenFreeMap vector tiles with a style written for this app:
  * a quiet chart that leaves the colour budget to the aircraft.
- * Every colour comes from tokens.css, resolved at runtime, so day and night share one style.
+ * Every colour comes from tokens.css, resolved at runtime.
  */
 
 const TOKENS = [
@@ -26,7 +26,6 @@ const TOKENS = [
   "--map-ring",
   "--map-airport",
   "--color-accent",
-  "--color-ink",
   "--color-muted",
 ] as const;
 
@@ -40,7 +39,6 @@ export function readPalette(): Palette {
 
 const REGULAR = ["Noto Sans Regular"];
 const BOLD = ["Noto Sans Bold"];
-const ITALIC = ["Noto Sans Italic"];
 const NAME = ["coalesce", ["get", "name_en"], ["get", "name:latin"], ["get", "name"]] as unknown as string;
 
 type FC = GeoJSON.FeatureCollection;
@@ -90,6 +88,8 @@ function rings(): FC {
 const EMPTY: FC = { type: "FeatureCollection", features: [] };
 
 export const AIRCRAFT_LAYERS = ["ac-ground", "ac-air"] as const;
+/** Image id of the brackets drawn around a watched aircraft. */
+export const WATCH_ICON = "ac-watch";
 export const AIRPORT_LAYERS = ["airport-large", "airport-medium", "airport-small"] as const;
 
 export function buildStyle(c: Palette): StyleSpecification {
@@ -175,7 +175,8 @@ export function buildStyle(c: Palette): StyleSpecification {
       source: "osm",
       "source-layer": "water",
       filter: ["!=", ["get", "brunnel"], "tunnel"],
-      paint: { "fill-color": c["--map-water"] },
+      // The outline is the coast: one thin line where the land stops.
+      paint: { "fill-color": c["--map-water"], "fill-outline-color": c["--map-water-line"] },
     },
     {
       id: "waterway",
@@ -303,13 +304,16 @@ export function buildStyle(c: Palette): StyleSpecification {
       id: "ring",
       type: "line",
       source: "rings",
-      filter: ["==", ["get", "kind"], "ring"],
-      paint: {
-        "line-color": c["--map-ring"],
-        "line-width": 0.9,
-        "line-dasharray": [1, 3],
-        "line-opacity": 0.85,
-      },
+      filter: ["all", ["==", ["get", "kind"], "ring"], ["!=", ["get", "nm"], RANGE_RINGS_NM[1]]],
+      paint: { "line-color": c["--map-ring"], "line-width": 1, "line-dasharray": [1, 4] },
+    },
+    // One ring is solid: the distance a light aircraft covers in about ten minutes.
+    {
+      id: "ring-near",
+      type: "line",
+      source: "rings",
+      filter: ["all", ["==", ["get", "kind"], "ring"], ["==", ["get", "nm"], RANGE_RINGS_NM[1]]],
+      paint: { "line-color": c["--map-ring"], "line-width": 1 },
     },
     {
       id: "ring-label",
@@ -319,9 +323,9 @@ export function buildStyle(c: Palette): StyleSpecification {
       filter: ["==", ["get", "kind"], "label"],
       layout: {
         "text-field": ["get", "label"],
-        "text-font": BOLD,
+        "text-font": REGULAR,
         "text-size": 10,
-        "text-letter-spacing": 0.08,
+        "text-letter-spacing": 0.1,
         "text-anchor": "bottom",
         "text-offset": [0, -0.2],
       },
@@ -333,10 +337,10 @@ export function buildStyle(c: Palette): StyleSpecification {
       "source-layer": "water_name",
       filter: ["==", ["geometry-type"], "Point"],
       layout: {
-        "text-font": ITALIC,
-        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 11, 9, 15],
-        "text-letter-spacing": 0.12,
-        "text-max-width": 6,
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 10, 9, 13],
+        "text-transform": "uppercase",
+        "text-letter-spacing": 0.32,
+        "text-max-width": 7,
       },
       paint: { "text-color": c["--map-label-water"], "text-halo-width": 0 },
     }),
@@ -368,12 +372,11 @@ export function buildStyle(c: Palette): StyleSpecification {
       maxzoom: 7.5,
       filter: ["==", ["get", "class"], "state"],
       layout: {
-        "text-font": BOLD,
-        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 9.5, 7, 12.5],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 10, 7, 13],
         "text-transform": "uppercase",
-        "text-letter-spacing": 0.22,
+        "text-letter-spacing": 0.4,
       },
-      paint: { "text-color": c["--map-label-minor"], "text-opacity": 0.75 },
+      paint: { "text-color": c["--map-label-minor"] },
     }),
 
     // Airports, smallest first so the big ones win the label collisions.
@@ -395,7 +398,7 @@ export function buildStyle(c: Palette): StyleSpecification {
       source: "route",
       filter: ["==", ["get", "kind"], "ahead"],
       layout: { "line-cap": "butt" },
-      paint: { "line-color": c["--color-accent"], "line-width": 1.6, "line-dasharray": [4, 3] },
+      paint: { "line-color": c["--color-accent"], "line-width": 1.4, "line-dasharray": [4, 4] },
     },
     {
       id: "trail-casing",
@@ -403,7 +406,7 @@ export function buildStyle(c: Palette): StyleSpecification {
       source: "route",
       filter: ["==", ["get", "kind"], "trail"],
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": c["--map-halo"], "line-width": 5, "line-opacity": 0.85 },
+      paint: { "line-color": c["--map-halo"], "line-width": 6 },
     },
     {
       id: "trail",
@@ -427,22 +430,20 @@ export function buildStyle(c: Palette): StyleSpecification {
       },
     },
 
-    // Watched aircraft sit on a tinted disc, so one is easy to find among a few hundred others.
+    // Watched aircraft sit inside pink corner brackets, so one is easy to find among a few hundred others.
     // Two layers, because a parked aircraft only has an icon from zoom 8.5.
     ...(["ground", "air"] as const).map(
       (where): LayerSpecification => ({
         id: `ac-watch-${where}`,
-        type: "circle",
+        type: "symbol",
         source: "aircraft",
         ...(where === "ground" ? { minzoom: 8.5 } : {}),
         filter: ["all", ["==", ["get", "w"], 1], ["==", ["get", "g"], where === "ground" ? 1 : 0]],
-        paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 7, 8, 12, 12, 17],
-          "circle-color": c["--color-accent"],
-          "circle-opacity": 0.14,
-          "circle-stroke-color": c["--color-accent"],
-          "circle-stroke-width": 1.4,
-          "circle-stroke-opacity": 0.85,
+        layout: {
+          "icon-image": WATCH_ICON,
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 4, 0.6, 9, 1],
         },
       }),
     ),
@@ -479,15 +480,15 @@ export function buildStyle(c: Palette): StyleSpecification {
         "symbol-sort-key": ["get", "alt"],
         // Far out, only watched aircraft are named.
         "text-field": ["step", ["zoom"], ["case", ["==", ["get", "w"], 1], ["get", "label"], ""], 7.6, ["get", "label"]],
-        "text-font": BOLD,
+        "text-font": REGULAR,
         "text-size": 10.5,
-        "text-letter-spacing": 0.03,
+        "text-letter-spacing": 0.04,
         "text-anchor": "top",
         "text-offset": [0, 1.15],
         "text-optional": true,
       },
       paint: {
-        "text-color": c["--color-ink"],
+        "text-color": ["case", ["==", ["get", "w"], 1], c["--color-accent"], c["--map-label"]],
         "text-halo-color": c["--map-halo"],
         "text-halo-width": 1.5,
       },

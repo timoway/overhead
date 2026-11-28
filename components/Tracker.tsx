@@ -15,13 +15,11 @@ import type { Aircraft, FlightRoute, RoutePayload, TrailPayload } from "@/lib/ty
 import { Alerts } from "./Alerts";
 import { Console, type Notify } from "./Console";
 import { DetailPanel, type RouteState } from "./DetailPanel";
-import { HomeGlyph, MinusGlyph, MoonGlyph, PlusGlyph, SunGlyph } from "./Glyphs";
+import { HomeGlyph, MinusGlyph, PlusGlyph } from "./Glyphs";
 import type { MapHandle } from "./MapView";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 
-type Theme = "chart" | "night";
-const THEME_KEY = "overhead-theme";
 const HIDDEN_KEY = "overhead-hidden";
 const NOTIFY_KEY = "overhead-notify";
 const MAX_ALERTS = 3;
@@ -52,7 +50,6 @@ export default function Tracker() {
   const version = useStoreVersion();
   const compact = useMediaQuery("(max-width: 900px)");
 
-  const [theme, setTheme] = useState<Theme>("chart");
   const [ramp, setRamp] = useState<Ramp | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [follow, setFollow] = useState(false);
@@ -71,8 +68,6 @@ export default function Tracker() {
 
   /* Restore what the viewer chose last time, and any aircraft named in the link. */
   useEffect(() => {
-    const saved = document.documentElement.dataset.theme === "night" ? "night" : "chart";
-    setTheme(saved);
     setRamp(readRamp());
     try {
       const raw = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as Group[];
@@ -111,17 +106,6 @@ export default function Tracker() {
     const answer = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
     remember(answer === "granted");
     setNotify(answer === "granted" ? "on" : "blocked");
-  };
-
-  const applyTheme = (next: Theme) => {
-    document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem(THEME_KEY, next);
-    } catch {
-      /* private mode */
-    }
-    setTheme(next);
-    setRamp(readRamp());
   };
 
   const select = useCallback((hex: string | null, fly = false) => {
@@ -281,7 +265,6 @@ export default function Tracker() {
     <main className={`app${selected ? " has-detail" : ""}`}>
       <MapView
         ref={map}
-        theme={theme}
         selected={selected}
         follow={follow}
         hidden={hidden}
@@ -329,14 +312,6 @@ export default function Tracker() {
           }}
           aria-label={`Centre on ${HOME.short}`}>
           <HomeGlyph />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => applyTheme(theme === "chart" ? "night" : "chart")}
-          aria-label={theme === "chart" ? "Switch to the night chart" : "Switch to the day chart"}
-        >
-          {theme === "chart" ? <MoonGlyph /> : <SunGlyph />}
         </button>
       </div>
 

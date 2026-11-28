@@ -8,10 +8,10 @@ import { BANDS, bandOf, readRamp, toRgb, type Ramp } from "@/lib/altitude";
 import { groupOf, labelOf, shapeOf, type Group, type Shape } from "@/lib/classify";
 import { HOME, INITIAL_VIEW, REGION_BOUNDS } from "@/lib/config";
 import { isWatched } from "@/lib/watch";
-import { fmtAltShort } from "@/lib/format";
+import { fmtAltShort, trendOf } from "@/lib/format";
 import { greatCircle } from "@/lib/geo";
-import { ICON_PIXEL_RATIO, iconId, parseIconId, renderIcon } from "@/lib/icons";
-import { AIRCRAFT_LAYERS, AIRPORT_LAYERS, buildStyle, readPalette } from "@/lib/mapStyle";
+import { BRACKETS, ICON_PIXEL_RATIO, iconId, renderBrackets, renderIcon } from "@/lib/icons";
+import { AIRCRAFT_LAYERS, AIRPORT_LAYERS, WATCH_ICON, buildStyle, readPalette } from "@/lib/mapStyle";
 import { store } from "@/lib/store";
 import type { FlightRoute } from "@/lib/types";
 
@@ -32,7 +32,6 @@ export type MapHandle = {
 };
 
 type Props = {
-  theme: "chart" | "night";
   selected: string | null;
   follow: boolean;
   hidden: ReadonlySet<Group>;
@@ -132,28 +131,17 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     map.addControl(new maplibregl.ScaleControl({ unit: "nautical", maxWidth: 110 }), "bottom-right");
 
-    const installIcons = () => {
+    // Icons are bitmaps, one per shape and altitude band, drawn from the tokens once the style is in.
+    map.on("style.load", () => {
       ramp.current = readRamp();
-      trailColors.current.clear();
-      const outline = getComputedStyle(document.documentElement).getPropertyValue("--map-icon-outline").trim();
+      const css = getComputedStyle(document.documentElement);
+      const outline = css.getPropertyValue("--map-icon-outline").trim();
       for (const shape of SHAPES) {
         for (let band = 0; band <= BANDS; band++) {
-          const id = iconId(shape, band);
-          const image = renderIcon(shape, ramp.current.band(band), outline);
-          if (map.hasImage(id)) map.updateImage(id, image);
-          else map.addImage(id, image, { pixelRatio: ICON_PIXEL_RATIO });
+          map.addImage(iconId(shape, band), renderIcon(shape, ramp.current.band(band), outline), { pixelRatio: ICON_PIXEL_RATIO });
         }
       }
-      forceRoute.current = true;
-    };
-    map.on("style.load", installIcons);
-    map.on("styleimagemissing", (ev) => {
-      const parsed = parseIconId(ev.id);
-      if (!parsed || !ramp.current || map.hasImage(ev.id)) return;
-      const outline = getComputedStyle(document.documentElement).getPropertyValue("--map-icon-outline").trim();
-      map.addImage(ev.id, renderIcon(parsed.shape, ramp.current.band(parsed.band), outline), {
-        pixelRatio: ICON_PIXEL_RATIO,
-      });
+      map.addImage(WATCH_ICON, renderBrackets(css.getPropertyValue("--color-accent").trim()), { pixelRatio: ICON_PIXEL_RATIO });
     });
 
     const reportBounds = () => {
@@ -266,7 +254,8 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
             hex: a.hex,
             icon: iconId(shapeOf(a), bandOf(a.alt, a.gnd)),
             rot: a.trk ?? 0,
-            label: labelOf(a),
+            // The selected aircraft is named by its tag instead.
+            label: a.hex === selected ? "" : labelOf(a),
             g: a.gnd ? 1 : 0,
             w: isWatched(a) ? 1 : 0,
             alt: a.alt ?? 0,
@@ -281,16 +270,18 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
         live.current.onInView(inView);
       }
 
-      /* The selected aircraft: ring, trail, route. */
+      /* The selected aircraft: brackets with a tag, trail, route. */
       const sel = selected ? store.get(selected) : undefined;
       const m = markers.current;
       if (sel) {
         const pos = store.position(sel);
-        if (!m.selected) {
-          const el = document.createElement("div");
-          el.className = "sel-ring";
-          m.selected = new maplibregl.Marker({ element: el }).setLngLat(pos).addTo(map);
-        } else m.selected.setLngLat(pos);
+        if (!m.selected) m.selected = new maplibregl.Marker({ element: reticle() }).setLngLat(pos).addTo(map);
+        else m.selected.setLngLat(pos);
+        const [name, state] = m.selected.getElement().querySelectorAll<HTMLElement>(".reticle-tag > *");
+        const trend = trendOf(sel.vr);
+        const line = `${fmtAltShort(sel.alt, sel.gnd)}${trend === "up" ? " ↑" : trend === "down" ? " ↓" : ""}`;
+        if (name && name.textContent !== labelOf(sel)) name.textContent = labelOf(sel);
+        if (state && state.textContent !== line) state.textContent = line;
         if (follow && !map.isMoving()) {
           map.easeTo({ center: pos, duration: every, easing: (t) => t, padding: paddingOf(live.current) });
         }
@@ -425,15 +416,6 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
     };
   }, []);
 
-  /* Theme: rebuild the style from the new tokens. */
-  const styledFor = useRef(props.theme);
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || styledFor.current === props.theme) return;
-    styledFor.current = props.theme;
-    map.setStyle(buildStyle(readPalette()), { diff: false });
-  }, [props.theme]);
-
   /* Anything that changes what the route overlay should show. */
   useEffect(() => {
     forceRoute.current = true;
@@ -451,6 +433,23 @@ export default MapView;
 
 function paddingOf(p: Props) {
   return { top: 0, bottom: p.padding.bottom, left: p.padding.left, right: p.padding.right };
+}
+
+/** The selection marker: white corner brackets and a tag that names what is inside them. */
+function reticle(): HTMLElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = document.createElement("div");
+  el.className = "reticle";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 40 40");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", BRACKETS);
+  svg.append(path);
+  const tag = document.createElement("div");
+  tag.className = "reticle-tag";
+  tag.append(document.createElement("b"), document.createElement("span"));
+  el.append(svg, tag);
+  return el;
 }
 
 function placeEndpoint(
@@ -481,7 +480,6 @@ function airportCard(p: Record<string, unknown>): HTMLElement {
   icao.textContent = String(p.icao ?? "");
   code.append(" ", icao);
   const name = document.createElement("p");
-  name.className = "airport-name";
   name.textContent = String(p.name ?? "");
   const meta = document.createElement("p");
   meta.className = "airport-meta";
