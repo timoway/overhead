@@ -32,25 +32,32 @@ export function satTiles(key: SatKey, takenAt: number): string {
 }
 
 /**
- * How each picture is drawn on the dusk map. The picture is evidence, not scenery: it is
- * shown in grey and never brighter than mid grey, so colour stays reserved for altitude,
- * pink and aqua. The contrail picture arrives in loud false colours that are the altitude
- * ramp's own hues; what matters in it is dark against light, which survives without them.
+ * How each picture is drawn on the dusk map. The picture is evidence, not scenery, so it
+ * is dimmed and most of its colour is taken out; the bright colours on the map stay
+ * reserved for altitude, pink and aqua.
+ *
+ * The contrail picture keeps some of its colour on purpose. In full grey, thick cloud
+ * (red in the original) and thin ice cloud (near black) both come out dark, and the one
+ * thing the picture is for can no longer be told apart. At this strength thick cloud is a
+ * dull maroon and clear sky a pale lavender, both in the map's own family, and thin ice
+ * cloud stays the darkest thing in the frame. The cap on brightness is what keeps the
+ * periwinkle and aqua aircraft readable over the palest sky.
  * Past zoom 8 the picture has no more detail to give, so it fades and the base map returns.
  */
 const FADE = ["interpolate", ["linear"], ["zoom"], 8, 0.9, 11, 0.55] as unknown as number;
 
 export const SAT_PAINT: Record<SatKey, RasterPaint> = {
   contrails: {
-    "raster-saturation": -1,
-    "raster-contrast": 0.25,
-    "raster-brightness-min": 0.03,
-    "raster-brightness-max": 0.6,
+    "raster-saturation": -0.6,
+    "raster-contrast": 0.3,
+    "raster-brightness-min": 0,
+    "raster-brightness-max": 0.55,
     "raster-opacity": FADE,
     "raster-fade-duration": 300,
   },
   photo: {
-    "raster-saturation": -0.35,
+    // At night the city lights are amber, the colour of an aircraft near the ground; most of it has to go.
+    "raster-saturation": -0.6,
     "raster-contrast": 0.1,
     "raster-brightness-min": 0,
     "raster-brightness-max": 0.75,

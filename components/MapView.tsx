@@ -174,7 +174,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
           map.addImage(iconId(shape, band), renderIcon(shape, ramp.current.band(band), outline), { pixelRatio: ICON_PIXEL_RATIO });
         }
       }
-      map.addImage(WATCH_ICON, renderBrackets(css.getPropertyValue("--color-accent").trim()), { pixelRatio: ICON_PIXEL_RATIO });
+      map.addImage(WATCH_ICON, renderBrackets(css.getPropertyValue("--color-accent").trim(), outline), { pixelRatio: ICON_PIXEL_RATIO });
     });
 
     const reportBounds = () => {
@@ -499,6 +499,10 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
         map.addSource("sat", { type: "raster", tiles, tileSize: 256, maxzoom: SAT_LAYERS[satKey].maxzoom, attribution: SAT_ATTRIBUTION });
         map.addLayer({ id: "sat", type: "raster", source: "sat" }, COAST);
       }
+      // A new credit makes the control open itself; on a phone that puts it under the caption.
+      if (window.matchMedia("(max-width: 900px)").matches) {
+        map.once("idle", () => container.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
+      }
       const paint = SAT_PAINT[satKey];
       for (const name of Object.keys(paint) as (keyof typeof paint)[]) map.setPaintProperty("sat", name, paint[name]);
     };
@@ -536,9 +540,13 @@ function reticle(): HTMLElement {
   el.className = "reticle";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 40 40");
-  const path = document.createElementNS(NS, "path");
-  path.setAttribute("d", BRACKETS);
-  svg.append(path);
+  // Two strokes of one path: a dark casing, then the white line, so the brackets hold over pale cloud.
+  for (const name of ["reticle-casing", "reticle-line"]) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", BRACKETS);
+    path.setAttribute("class", name);
+    svg.append(path);
+  }
   const tag = document.createElement("div");
   tag.className = "reticle-tag";
   tag.append(document.createElement("b"), document.createElement("span"));

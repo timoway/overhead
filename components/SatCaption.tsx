@@ -33,7 +33,7 @@ export function SatCaption({ view, takenAt, zoom, onOff }: Props) {
   const missing = takenAt === null || (minutes !== null && minutes > GONE_MIN);
   const old = minutes !== null && minutes > OLD_MIN;
 
-  let key = view === "contrails" ? "Thin ice cloud shows dark." : "Cloud as the satellite sees it.";
+  let key = view === "contrails" ? "Thin ice cloud is the darkest, near black." : "Cloud as the satellite sees it.";
   if (view === "photo" && sunElevation(now, HOME.lat, HOME.lon) < 0) key += " City lights at night.";
   if (zoom > SOFT_ZOOM) key = "Zoom out: one pixel of this image is about 1 km.";
 
@@ -60,7 +60,8 @@ export function SatCaption({ view, takenAt, zoom, onOff }: Props) {
       ) : (
         minutes !== null && (
           <p className={`sat-caption-note${old ? " is-old" : ""}`} aria-hidden="true">
-            <b className="num">{fmtDuration(minutes)}</b> behind the aircraft. {old ? "This image is old." : key}
+            <b className="num">{fmtDuration(minutes)}</b> behind the aircraft.{" "}
+            <span className="sat-caption-key">{old ? "This image is old." : key}</span>
           </p>
         )
       )}

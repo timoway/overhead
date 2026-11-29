@@ -235,7 +235,7 @@ export default function ContrailsPage() {
         </p>
         <ul className="page-list">
           <li>
-            <b>Thin ice cloud shows dark.</b> A straight dark line is likely a contrail that has spread.
+            <b>Thin ice cloud is the darkest thing in the image, near black.</b> A straight dark line is likely a contrail that has spread. Thick cloud is dull red, and clear sky is pale.
           </li>
           <li>
             <b>The image is one to two hours behind the aircraft drawn on it.</b> The aircraft that made a line has

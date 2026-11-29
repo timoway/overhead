@@ -60,17 +60,24 @@ export function renderIcon(shape: Shape, fill: string, outline: string): ImageDa
 /** Four corner brackets on a 40 × 40 box. Shared by the map image and the selection marker. */
 export const BRACKETS = "M1 10V1h9M30 1h9v9M39 30v9h-9M10 39H1v-9";
 
-/** The brackets as a bitmap, for watched aircraft. */
-export function renderBrackets(color: string): ImageData {
-  const px = 40 * RATIO;
+/** The brackets as a bitmap, for watched aircraft. The dark casing keeps them readable over a satellite picture. */
+export function renderBrackets(color: string, outline: string): ImageData {
+  // Two points of margin, so the casing is not cut off at the edge of the bitmap.
+  const px = 44 * RATIO;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = px;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return new ImageData(px, px);
   ctx.scale(RATIO, RATIO);
+  ctx.translate(2, 2);
+  const path = new Path2D(BRACKETS);
+  ctx.lineCap = "square";
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 3.6;
+  ctx.stroke(path);
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.6;
-  ctx.stroke(new Path2D(BRACKETS));
+  ctx.stroke(path);
   return ctx.getImageData(0, 0, px, px);
 }
 
