@@ -68,6 +68,20 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
     }
   }, []);
 
+  // On a phone the panel is a sheet of no fixed height; the map credit rides just above it.
+  const inRange = Boolean(a);
+  useEffect(() => {
+    const el = panel.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const watch = new ResizeObserver(() => root.style.setProperty("--sheet-h", `${el.offsetHeight}px`));
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--sheet-h");
+    };
+  }, [inRange]);
+
   const copyLink = async () => {
     const url = window.location.href;
     try {
@@ -330,7 +344,11 @@ function Spray({ owner, helicopter, sunDeg }: { owner: string; helicopter: boole
   const agency = agencyOf(owner);
   const products = mission === "unclear" ? undefined : agency?.[mission];
   return (
-    <section className="spray" aria-label="Mosquito control flight">
+    <section className="spray" aria-labelledby="spray-title">
+      <h3 className="section-title" id="spray-title">
+        <i className="pip" aria-hidden="true" />
+        Likely mission
+      </h3>
       <p>
         <b>{MISSIONS[mission].line}.</b> {MISSIONS[mission].why}
       </p>

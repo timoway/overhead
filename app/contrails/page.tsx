@@ -14,42 +14,101 @@ export const metadata: Metadata = {
 /* ------------------------------------------------------------------ */
 
 const HPA = 200;
-const W = 640;
-const H = 340;
-const PAD = { left: 46, right: 14, top: 12, bottom: 36 };
 const T_MIN = -64;
 const T_MAX = -36;
 const E_MAX = 24;
-const x = (tC: number) => PAD.left + ((tC - T_MIN) / (T_MAX - T_MIN)) * (W - PAD.left - PAD.right);
-const y = (pa: number) => H - PAD.bottom - (pa / E_MAX) * (H - PAD.top - PAD.bottom);
 const K = 273.15;
-
-function curve(e: (T: number) => number): string {
-  let d = "";
-  for (let t = T_MIN; t <= T_MAX + 0.01; t += 0.5) d += `${d ? "L" : "M"}${x(t).toFixed(1)} ${y(e(t + K)).toFixed(1)}`;
-  return d;
-}
-
-/** The band between the two curves: air that is wet enough for ice to grow, but holds no cloud yet. */
-function between(): string {
-  let d = curve(eLiquid);
-  for (let t = T_MAX; t >= T_MIN - 0.01; t -= 0.5) d += `L${x(t).toFixed(1)} ${y(eIce(t + K)).toFixed(1)}`;
-  return `${d}Z`;
-}
 
 /** Three parcels of air a jet might fly through at 200 hPa: temperature, and humidity relative to ice. */
 const CASES = [
-  { n: 1, name: "No contrail", tC: -41, rhi: 1.0, tone: "none" },
-  { n: 2, name: "Short-lived", tC: -60, rhi: 0.4, tone: "short" },
-  { n: 3, name: "Lasting", tC: -56, rhi: 1.1, tone: "lasting" },
+  { n: 1, name: "no contrail", tC: -41, rhi: 1.0, tone: "none" },
+  { n: 2, name: "short", tC: -60, rhi: 0.4, tone: "short" },
+  { n: 3, name: "lasting", tC: -56, rhi: 1.1, tone: "lasting" },
 ] as const;
 
-function mixingLine(tC: number, rhi: number) {
-  const e0 = rhi * eIce(tC + K);
-  const G = mixingSlope(HPA);
-  // Follow the exhaust back towards the engine until it leaves the plot.
-  const tEnd = Math.min(T_MAX, tC + (E_MAX - e0) / G);
-  return { x1: x(tC), y1: y(e0), x2: x(tEnd), y2: y(e0 + G * (tEnd - tC)) };
+/**
+ * The figure is drawn twice, wide and narrow, and the stylesheet shows one of them. A single
+ * drawing scaled down to a phone would print its labels at six pixels.
+ */
+function Diagram({ narrow }: { narrow: boolean }) {
+  const W = narrow ? 360 : 640;
+  const H = narrow ? 300 : 340;
+  const PAD = narrow ? { left: 30, right: 8, top: 12, bottom: 44 } : { left: 46, right: 14, top: 12, bottom: 50 };
+  const id = narrow ? "mix-n" : "mix-w";
+  const x = (tC: number) => PAD.left + ((tC - T_MIN) / (T_MAX - T_MIN)) * (W - PAD.left - PAD.right);
+  const y = (pa: number) => H - PAD.bottom - (pa / E_MAX) * (H - PAD.top - PAD.bottom);
+  const curve = (e: (T: number) => number) => {
+    let d = "";
+    for (let t = T_MIN; t <= T_MAX + 0.01; t += 0.5) d += `${d ? "L" : "M"}${x(t).toFixed(1)} ${y(e(t + K)).toFixed(1)}`;
+    return d;
+  };
+  // The band between the two curves: air that is wet enough for ice to grow, but holds no cloud yet.
+  let band = curve(eLiquid);
+  for (let t = T_MAX; t >= T_MIN - 0.01; t -= 0.5) band += `L${x(t).toFixed(1)} ${y(eIce(t + K)).toFixed(1)}`;
+  band += "Z";
+  const mixingLine = (tC: number, rhi: number) => {
+    const e0 = rhi * eIce(tC + K);
+    const G = mixingSlope(HPA);
+    // Follow the exhaust back towards the engine until it leaves the plot.
+    const tEnd = Math.min(T_MAX, tC + (E_MAX - e0) / G);
+    return { x1: x(tC), y1: y(e0), x2: x(tEnd), y2: y(e0 + G * (tEnd - tC)) };
+  };
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby={`${id}-title ${id}-desc`} className={narrow ? "fig-narrow" : "fig-wide"}>
+      <title id={`${id}-title`}>Three parcels of air at FL390 and the contrail each one gives</title>
+      <desc id={`${id}-desc`}>
+        Water vapour against temperature, with the saturation curves over water and over ice. Exhaust mixing into the
+        air follows a straight line. A contrail forms if that line crosses the water curve, and it lasts if the air
+        itself lies above the ice curve.
+      </desc>
+      <clipPath id={`${id}-plot`}>
+        <rect x={PAD.left} y={PAD.top} width={W - PAD.left - PAD.right} height={H - PAD.top - PAD.bottom} />
+      </clipPath>
+      <g clipPath={`url(#${id}-plot)`}>
+        <path d={band} className="fig-band" />
+        <path d={curve(eLiquid)} className="fig-curve" />
+        <path d={curve(eIce)} className="fig-curve fig-curve-ice" />
+      </g>
+      <path d={`M${PAD.left} ${PAD.top}V${H - PAD.bottom}H${W - PAD.right}`} className="fig-axis" />
+      {[-60, -50, -40].map((t) => (
+        <text key={t} x={x(t)} y={H - PAD.bottom + 16} className="fig-tick" textAnchor="middle">
+          {t} °C
+        </text>
+      ))}
+      <text x={(PAD.left + W - PAD.right) / 2} y={H - 6} className="fig-tick" textAnchor="middle">
+        air temperature
+      </text>
+      {[0, 10].map((e) => (
+        <text key={e} x={PAD.left - 8} y={y(e) + 4} className="fig-tick" textAnchor="end">
+          {e}
+        </text>
+      ))}
+      <text x={PAD.left - 8} y={PAD.top + 4} className="fig-tick" textAnchor="end">
+        Pa
+      </text>
+      {/* A key in the empty corner, under both curves. */}
+      <path d={`M${x(narrow ? -49.5 : -47.5)} ${y(4.4)}H${x(narrow ? -46.5 : -45.5)}`} className="fig-curve" />
+      <text x={x(narrow ? -46 : -45)} y={y(4.4) + 4} className="fig-label">
+        {narrow ? "over water" : "saturated over water"}
+      </text>
+      <path d={`M${x(narrow ? -49.5 : -47.5)} ${y(2.2)}H${x(narrow ? -46.5 : -45.5)}`} className="fig-curve fig-curve-ice" />
+      <text x={x(narrow ? -46 : -45)} y={y(2.2) + 4} className="fig-label">
+        {narrow ? "over ice" : "saturated over ice"}
+      </text>
+      {CASES.map((c) => {
+        const l = mixingLine(c.tC, c.rhi);
+        return (
+          <g key={c.n} className={`fig-case fig-${c.tone}`}>
+            <line {...l} />
+            <circle cx={l.x1} cy={l.y1} r="4.5" />
+            <text x={l.x1 - 10} y={l.y1 - 9} textAnchor="end">
+              {narrow ? c.n : `${c.n} ${c.name}`}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
 }
 
 const limitC = (hPa: number) => (formationLimit(hPa) - K).toFixed(0);
@@ -61,8 +120,8 @@ export default function ContrailsPage() {
         <Link href="/" className="wordmark">
           Overhead
         </Link>
-        <Link href="/" className="page-back">
-          Back to the map
+        <Link href="/" className="btn page-back">
+          <span aria-hidden="true">←</span> Back to the map
         </Link>
       </header>
       <div className="horizon" aria-hidden="true" />
@@ -136,57 +195,8 @@ export default function ContrailsPage() {
         </p>
 
         <figure className="page-figure">
-          <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby="mix-title mix-desc">
-            <title id="mix-title">Three parcels of air at FL390 and the contrail each one gives</title>
-            <desc id="mix-desc">
-              Water vapour against temperature, with the saturation curves over water and over ice. Exhaust mixing into
-              the air follows a straight line. A contrail forms if that line crosses the water curve, and it lasts if
-              the air itself lies above the ice curve.
-            </desc>
-            <clipPath id="mix-plot">
-              <rect x={PAD.left} y={PAD.top} width={W - PAD.left - PAD.right} height={H - PAD.top - PAD.bottom} />
-            </clipPath>
-            <g clipPath="url(#mix-plot)">
-              <path d={between()} className="fig-band" />
-              <path d={curve(eLiquid)} className="fig-curve" />
-              <path d={curve(eIce)} className="fig-curve fig-curve-ice" />
-            </g>
-            <path d={`M${PAD.left} ${PAD.top}V${H - PAD.bottom}H${W - PAD.right}`} className="fig-axis" />
-            {[-60, -50, -40].map((t) => (
-              <text key={t} x={x(t)} y={H - PAD.bottom + 16} className="fig-tick" textAnchor="middle">
-                {t} °C
-              </text>
-            ))}
-            {[0, 10].map((e) => (
-              <text key={e} x={PAD.left - 8} y={y(e) + 4} className="fig-tick" textAnchor="end">
-                {e}
-              </text>
-            ))}
-            <text x={PAD.left - 8} y={PAD.top + 4} className="fig-tick" textAnchor="end">
-              Pa
-            </text>
-            {/* A key in the empty corner, under both curves. */}
-            <path d={`M${x(-47.5)} ${y(4.4)}H${x(-45.5)}`} className="fig-curve" />
-            <text x={x(-45)} y={y(4.4) + 4} className="fig-label">
-              saturated over water
-            </text>
-            <path d={`M${x(-47.5)} ${y(2.2)}H${x(-45.5)}`} className="fig-curve fig-curve-ice" />
-            <text x={x(-45)} y={y(2.2) + 4} className="fig-label">
-              saturated over ice
-            </text>
-            {CASES.map((c) => {
-              const l = mixingLine(c.tC, c.rhi);
-              return (
-                <g key={c.n} className={`fig-case fig-${c.tone}`}>
-                  <line {...l} />
-                  <circle cx={l.x1} cy={l.y1} r="4.5" />
-                  <text x={l.x1 - 10} y={l.y1 - 9} textAnchor="end">
-                    {c.n}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
+          <Diagram narrow={false} />
+          <Diagram narrow />
           <figcaption>
             Water vapour (pascals) against temperature at FL390. Each dot is the air a jet flies through; each line is
             its exhaust mixing into that air. <b>1</b> is too warm: the line never reaches the water curve, so nothing
@@ -261,6 +271,12 @@ export default function ContrailsPage() {
             its <a href="https://github.com/timoway/overhead/blob/main/tests/contrails.test.ts">tests</a>.
           </li>
         </ul>
+
+        <p className="page-end">
+          <Link href="/" className="btn page-back">
+            <span aria-hidden="true">←</span> Back to the map
+          </Link>
+        </p>
       </article>
     </main>
   );

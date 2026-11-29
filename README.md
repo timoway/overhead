@@ -10,7 +10,7 @@ The aircraft a volunteer receiver network can hear, coloured by altitude and mov
 
 - **Is that the mosquito control helicopter, and what is it spraying?** A watch list, an alert when one takes off near Sarasota, and what the agency says it applies on that kind of flight.
 - **Will today's contrails last?** A forecast of persistent contrails from a 51-member weather ensemble.
-- **When is the space station next overhead?** Its ground track on the map and whether you can see it.
+- **When is the space station next overhead?** The next pass you can see, and the next pass of any kind. Pick one to draw its ground track on the map; a pass less than three hours away draws itself.
 
 No accounts, no API keys, no database, no tracking. It is a personal, non-commercial project; the data licences below allow nothing else.
 
@@ -30,7 +30,7 @@ No accounts, no API keys, no database, no tracking. It is a personal, non-commer
 
 **Routes are drawn only when they are believable.** A route is a callsign looked up in a schedule database. Flight numbers get reused and flights divert, so the line is drawn only while the aircraft is near the path and not pointed away from the destination, re-checked on every update. Otherwise the panel says so and draws nothing.
 
-**The design has rules.** One dark theme. Pink means "look here": alerts, home, the line to the destination. Aqua means "this is working": live, focus, switched on. Selection is white brackets, so it never competes with the altitude colours, which run gold to aqua like the sky at dusk. Every colour is an OKLCH token in [`tokens.css`](tokens.css); the map style, the aircraft icons and the charts are all generated from those tokens at runtime. Body text passes WCAG AA. Aircraft, search and every control work from the keyboard (airport cards need a pointer), and the layout is tested from 320 px up.
+**The design has rules.** One dark theme. Pink means "look here": alerts, home, the line to the destination. Aqua means "this is working": live, focus, switched on. Selection is white brackets, so it never competes with the altitude colours, which run gold to aqua like the sky at dusk. A layer that is switched on (a filter, a station pass, system alerts) carries a small aqua square. A watched aircraft carries a pink diamond, and keeps it in its tag when it is selected. Every colour is an OKLCH token in [`tokens.css`](tokens.css); the map style, the aircraft icons and the charts are all generated from those tokens at runtime. Body text passes WCAG AA. Aircraft, search and every control work from the keyboard (airport cards need a pointer), and the layout is tested from 320 px up. On a phone the alert sits inside the top bar, and the list and the detail sheet take turns, so neither covers the other.
 
 ## How it fits together
 

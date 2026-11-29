@@ -46,6 +46,8 @@
   --map-airport: oklch(82% 0.06 290);
   --map-icon-outline: oklch(10% 0.03 285);
   --map-reticle: oklch(94% 0.015 320);
+  /* The space station: a row of pale dots, unlike any other line on the map. */
+  --map-orbit: oklch(88% 0.025 285);
 
   /* Altitude ramp: the dusk sky, read from the horizon up. The hue turns one way only. */
   --alt-ground: oklch(60% 0.02 285);

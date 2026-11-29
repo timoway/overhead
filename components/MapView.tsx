@@ -44,7 +44,7 @@ type Props = {
   pass: IssPass | null;
   station: [number, number] | null;
   /** Space taken by the docked panels, so "centre" means the centre of the visible map. */
-  padding: { left: number; right: number; bottom: number };
+  padding: { top: number; left: number; right: number; bottom: number };
   onSelect: (hex: string | null) => void;
   onBounds: (b: Bounds) => void;
   onInView: (count: number) => void;
@@ -93,8 +93,16 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
       const map = mapRef.current;
       if (!map || !routeBounds.current) return;
       const p = paddingOf(live.current);
+      // On a short screen (a phone on its side) the panels' padding can exceed the canvas, and the map then refuses to move.
+      const room = map.getContainer().clientHeight - 120;
+      let top = p.top + 72;
+      let bottom = p.bottom + 56;
+      if (top + bottom > room) {
+        top = 72;
+        bottom = Math.max(56, Math.min(bottom, room - top));
+      }
       map.fitBounds(routeBounds.current, {
-        padding: { top: 72, bottom: p.bottom + 56, left: p.left + 56, right: p.right + 56 },
+        padding: { top, bottom, left: p.left + 56, right: p.right + 56 },
         duration: 900,
         maxZoom: 9,
       });
@@ -145,6 +153,11 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+    // On a phone the credit starts folded to its button: opened, it lies across the map and the selection.
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      // The control opens itself again while sources load, so wait until the map has settled.
+      map.once("idle", () => container.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
+    }
     map.addControl(new maplibregl.ScaleControl({ unit: "nautical", maxWidth: 110 }), "bottom-right");
 
     // Icons are bitmaps, one per shape and altitude band, drawn from the tokens once the style is in.
@@ -273,7 +286,8 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
             // The selected aircraft is named by its tag instead.
             label: a.hex === selected ? "" : labelOf(a),
             g: a.gnd ? 1 : 0,
-            w: isWatched(a) ? 1 : 0,
+            // Selected, it sits in the white brackets alone; its tag carries the watch mark instead.
+            w: isWatched(a) && a.hex !== selected ? 1 : 0,
             alt: a.alt ?? 0,
           },
         });
@@ -298,6 +312,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
         const line = `${fmtAltShort(sel.alt, sel.gnd)}${trend === "up" ? " ↑" : trend === "down" ? " ↓" : ""}`;
         if (name && name.textContent !== labelOf(sel)) name.textContent = labelOf(sel);
         if (state && state.textContent !== line) state.textContent = line;
+        m.selected.getElement().classList.toggle("is-watched", isWatched(sel));
         if (follow && !map.isMoving()) {
           map.easeTo({ center: pos, duration: every, easing: (t) => t, padding: paddingOf(live.current) });
         }
@@ -469,7 +484,7 @@ export default MapView;
 const issClock = new Intl.DateTimeFormat("en-US", { timeZone: HOME.tz, hour: "numeric", minute: "2-digit" });
 
 function paddingOf(p: Props) {
-  return { top: 0, bottom: p.padding.bottom, left: p.padding.left, right: p.padding.right };
+  return { top: p.padding.top, bottom: p.padding.bottom, left: p.padding.left, right: p.padding.right };
 }
 
 /** The selection marker: white corner brackets and a tag that names what is inside them. */

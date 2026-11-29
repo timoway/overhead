@@ -18,7 +18,7 @@ export function ContrailNow() {
   return (
     <table className="page-table">
       <caption>
-        Over {HOME.short}, {clock.format(hour.t)}: lasting contrails are <b>{WORD[bandOf(hour.any)]}</b>.
+        Over {HOME.short}, <span className="num">{clock.format(hour.t)}</span>: lasting contrails are <b>{WORD[bandOf(hour.any)]}</b>.
       </caption>
       <thead>
         <tr>

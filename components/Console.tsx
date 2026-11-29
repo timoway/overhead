@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ALT_STOPS, type Ramp } from "@/lib/altitude";
 import { GROUPS, groupOf, labelOf, shapeOf, type Group } from "@/lib/classify";
 import { CREDITS, HOME, WATCH } from "@/lib/config";
@@ -15,6 +15,7 @@ import { useStoreVersion } from "@/lib/useStore";
 import type { Aircraft } from "@/lib/types";
 import { isWatched, watchOwner, watchShort } from "@/lib/watch";
 import { ChevronGlyph, PlaneGlyph } from "./Glyphs";
+import { Fold } from "./Fold";
 import { Search } from "./Search";
 import { ContrailOutlook, IssPasses } from "./Sky";
 
@@ -25,9 +26,9 @@ const NEAR_LIMIT_NM = 150;
 export type Notify = "off" | "on" | "blocked" | "unsupported";
 
 const NOTIFY_NOTE: Record<Notify, string> = {
-  off: `A system alert when one is airborne within ${WATCH.area.radiusNm} NM of ${WATCH.area.code}. The app must stay open.`,
-  on: "On. Keep the app open; a window in the background still checks once a minute.",
-  blocked: "Notifications are blocked for this site. Allow them in the browser's site settings, then try again.",
+  off: `A system alert when one is airborne within ${WATCH.area.radiusNm} NM of ${WATCH.area.code}. Keep the app open.`,
+  on: "Keep the app open. A window in the background still checks once a minute.",
+  blocked: "Blocked in this browser's site settings. Allow it there, then press again. Alerts still show inside the app.",
   unsupported: "This browser has no system alerts. Alerts still show inside the app.",
 };
 
@@ -42,6 +43,9 @@ type Props = {
   iss: Iss | null;
   /** Start time of the pass whose track is on the map. */
   shownPass: number | null;
+  /** Watch alerts, which ride inside the top bar on a phone so they never cover the list. */
+  banner?: ReactNode;
+  onShowAll: () => void;
   onShowPass: (pass: IssPass) => void;
   onPick: (hex: string) => void;
   onToggleGroup: (g: Group) => void;
@@ -61,6 +65,8 @@ export function Console({
   contrails,
   iss,
   shownPass,
+  banner,
+  onShowAll,
   onShowPass,
   onPick,
   onToggleGroup,
@@ -70,10 +76,24 @@ export function Console({
   const now = useNow(1000);
   const [open, setOpen] = useState(false);
 
-  const { nearest, watched, counts, total } = useMemo(() => {
+  // Whatever selects an aircraft (a row, an alert, the map) must reveal it: on a phone the open list would cover it.
+  useEffect(() => {
+    if (selected) setOpen(false);
+  }, [selected]);
+
+  // On a phone the open list and the detail sheet take turns; the stylesheet hides the sheet on this class.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("list-open", compact && open);
+    return () => root.classList.remove("list-open");
+  }, [compact, open]);
+
+  const { nearest, watched, counts, total, filtered } = useMemo(() => {
     const counts: Record<Group, number> = { airline: 0, private: 0, heli: 0, military: 0, watch: 0, ground: 0 };
     const near: Near[] = [];
     const watched: Watched[] = [];
+    // Airborne and close, but switched off by a chip: the list must not call that "nothing".
+    let filtered = 0;
     const { area } = WATCH;
     for (const a of store.all().values()) {
       const g = groupOf(a);
@@ -84,13 +104,15 @@ export function Console({
       if (owner) {
         watched.push({ a, owner, nm: distanceNm(area.lat, area.lon, lat, lon), brg: bearing(area.lat, area.lon, lat, lon) });
       }
-      if (a.gnd || hidden.has(g)) continue;
+      if (a.gnd) continue;
       const nm = distanceNm(HOME.lat, HOME.lon, lat, lon);
-      if (nm <= NEAR_LIMIT_NM) near.push({ a, nm, brg: bearing(HOME.lat, HOME.lon, lat, lon) });
+      if (nm > NEAR_LIMIT_NM) continue;
+      if (hidden.has(g)) filtered++;
+      else near.push({ a, nm, brg: bearing(HOME.lat, HOME.lon, lat, lon) });
     }
     near.sort((x, y) => x.nm - y.nm);
     watched.sort((x, y) => x.nm - y.nm);
-    return { nearest: near.slice(0, NEAREST), watched: watched.slice(0, NEAREST), counts, total: store.size() };
+    return { nearest: near.slice(0, NEAREST), watched: watched.slice(0, NEAREST), counts, total: store.size(), filtered };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, hidden]);
 
@@ -128,6 +150,8 @@ export function Console({
 
       <Search ramp={ramp} onPick={pick} />
 
+      {banner}
+
       {compact && (
         <button
           type="button"
@@ -140,7 +164,7 @@ export function Console({
             <span className="num">{fmtInt(inView)}</span> in view
           </span>
           <span className="console-toggle-label">
-            {open ? "Hide list" : `Nearest to ${HOME.short}`}
+            {open ? "Hide list" : "List, watch and sky"}
             <ChevronGlyph open={open} />
           </span>
         </button>
@@ -156,6 +180,14 @@ export function Console({
               <p className="empty">
                 The position feed is not answering. The map retries on its own.
                 {status.error ? ` (${status.error})` : ""}
+              </p>
+            ) : nearest.length === 0 && filtered > 0 ? (
+              <p className="empty">
+                <span className="num">{fmtInt(filtered)}</span> within <span className="num">{NEAR_LIMIT_NM} NM</span>, all hidden by the
+                Show filters.{" "}
+                <button type="button" className="link-btn" onClick={onShowAll}>
+                  Show all
+                </button>
               </p>
             ) : nearest.length === 0 ? (
               <p className="empty">
@@ -196,13 +228,48 @@ export function Console({
             )}
           </section>
 
+          <section aria-labelledby="show-title">
+            <h2 className="section-title" id="show-title">
+              Show
+            </h2>
+            <div className="chips">
+              {GROUPS.map((g) => {
+                const on = !hidden.has(g.id);
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    className={`chip${g.id === "watch" ? " chip-watch" : ""}`}
+                    aria-pressed={on}
+                    onClick={() => onToggleGroup(g.id)}
+                  >
+                    {g.label}
+                    <span className="num">{fmtInt(counts[g.id])}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <h3 className="section-title legend-title" id="alt-title">
+              Altitude, thousands of feet
+            </h3>
+            <div className="legend-bar" aria-hidden="true" />
+            <ol className="legend-ticks num" aria-hidden="true">
+              {ALT_STOPS.map((ft) => (
+                <li key={ft} style={{ left: `${(ft / 40000) * 100}%` }}>
+                  {ft / 1000}
+                  {ft === 40000 ? "+" : ""}
+                </li>
+              ))}
+            </ol>
+          </section>
+
           <section aria-labelledby="watch-title">
             <h2 className="section-title section-title-split" id="watch-title">
               {WATCH.label}
               {watched.length > 0 && <span>from {WATCH.area.code}</span>}
             </h2>
             {watched.length === 0 ? (
-              <p className="empty">None in the air or on the ground right now.</p>
+              <p className="empty">None in the feed right now, in the air or on the ground.</p>
             ) : (
               <ol className="near-list">
                 {watched.map(({ a, owner, nm, brg }) => (
@@ -230,13 +297,14 @@ export function Console({
             <div className="notify">
               <button
                 type="button"
-                className="btn"
+                className="btn btn-switch"
                 aria-pressed={notify === "on"}
                 aria-describedby="notify-note"
                 disabled={notify === "unsupported"}
                 onClick={onToggleNotify}
               >
-                Notify me
+                <i className="mark" aria-hidden="true" />
+                {notify === "on" ? "Notifying" : "Notify me"}
               </button>
               <p className="notify-note" id="notify-note">
                 {NOTIFY_NOTE[notify]}
@@ -244,7 +312,7 @@ export function Console({
             </div>
           </section>
 
-          {contrails && <ContrailOutlook data={contrails} />}
+          {contrails && <ContrailOutlook data={contrails} compact={compact} />}
           {iss && (
             <IssPasses
               iss={iss}
@@ -256,45 +324,15 @@ export function Console({
             />
           )}
 
-          <section aria-labelledby="show-title">
-            <h2 className="section-title" id="show-title">
-              Show
-            </h2>
-            <div className="chips">
-              {GROUPS.map((g) => {
-                const on = !hidden.has(g.id);
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    className={`chip${g.id === "watch" ? " chip-watch" : ""}`}
-                    aria-pressed={on}
-                    onClick={() => onToggleGroup(g.id)}
-                  >
-                    {g.label}
-                    <span className="num">{fmtInt(counts[g.id])}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <section aria-labelledby="alt-title" className="legend">
-            <h2 className="section-title" id="alt-title">
-              Altitude, thousands of feet
-            </h2>
-            <div className="legend-bar" aria-hidden="true" />
-            <ol className="legend-ticks num" aria-hidden="true">
-              {ALT_STOPS.map((ft) => (
-                <li key={ft} style={{ left: `${(ft / 40000) * 100}%` }}>
-                  {ft / 1000}
-                  {ft === 40000 ? "+" : ""}
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          <footer className="console-foot">
+          <Fold
+            id="sources"
+            as="footer"
+            className="console-foot"
+            title="Sources"
+            // The feed asks for credit: its name stays in view even when the links are folded away.
+            summary={`Positions from ${feed.label} · ${fmtInt(total)} tracked`}
+            defaultOpen={!compact}
+          >
             <p className="num">
               {fmtInt(inView)} in view · {fmtInt(total)} tracked
             </p>
@@ -321,7 +359,7 @@ export function Console({
               </a>
               .
             </p>
-          </footer>
+          </Fold>
         </div>
       )}
     </aside>

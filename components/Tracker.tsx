@@ -12,6 +12,7 @@ import { cellOf, startPolling, type Box } from "@/lib/poller";
 import { store } from "@/lib/store";
 import type { IssPass } from "@/lib/iss";
 import { useContrails, useIss } from "@/lib/useSky";
+import { PASS_SOON_MS } from "./Sky";
 import { useStoreVersion } from "@/lib/useStore";
 import type { Aircraft, FlightRoute, RoutePayload, TrailPayload } from "@/lib/types";
 import { Alerts } from "./Alerts";
@@ -61,9 +62,14 @@ export default function Tracker() {
   const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; route: FlightRoute | null } | null>(null);
   const contrails = useContrails();
   const iss = useIss();
-  /** The pass whose ground track is drawn; the next one unless the viewer picked another. */
-  const [pickedPass, setPickedPass] = useState<number | null>(null);
-  const pass = iss?.passes.find((p) => p.start === pickedPass) ?? iss?.passes[0] ?? null;
+  /**
+   * The pass whose ground track is drawn. Until the viewer chooses, that is the next pass, and only
+   * when it is close: a dotted line across the state for something hours away is noise.
+   */
+  const [pickedPass, setPickedPass] = useState<number | "none" | null>(null);
+  const soon = iss?.passes[0] && iss.passes[0].start - Date.now() < PASS_SOON_MS ? iss.passes[0] : null;
+  // A picked pass that has ended is no longer in the list; the default then applies again.
+  const pass = pickedPass === "none" ? null : (iss?.passes.find((p) => p.start === pickedPass) ?? soon);
   const [alerts, setAlerts] = useState<WatchAlert[]>([]);
   const [notify, setNotify] = useState<Notify>("off");
   const notifyOn = useRef(false);
@@ -114,7 +120,8 @@ export default function Tracker() {
     const answer = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
     if (answer !== "granted") {
       remember(false);
-      setNotify("blocked");
+      // A prompt closed without an answer is not a block: the next press may ask again.
+      setNotify(answer === "denied" ? "blocked" : "off");
       return;
     }
     // Say so with a real notification. If the browser refuses that, the switch must not claim to be on.
@@ -270,33 +277,42 @@ export default function Tracker() {
     });
   };
 
+  /* "Show all" in the Nearest list: that list never holds parked aircraft, so their chip stays as it was. */
+  const showAll = () => {
+    setHidden((prev) => {
+      const next = new Set<Group>(prev.has("ground") ? ["ground"] : []);
+      try {
+        localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next]));
+      } catch {
+        /* private mode */
+      }
+      return next;
+    });
+  };
+
   const padding = useMemo(
     () =>
       compact
-        ? { left: 0, right: 0, bottom: selected ? Math.round(window.innerHeight * 0.46) : 0 }
-        : { left: 328, right: selected ? 368 : 0, bottom: 0 },
+        ? // The closed top bar is about 150 px tall; what you pick should land in the map that is left.
+          { top: 150, left: 0, right: 0, bottom: selected ? Math.round(window.innerHeight * 0.46) : 0 }
+        : { top: 0, left: 328, right: selected ? 368 : 0, bottom: 0 },
     [compact, selected],
+  );
+
+  const banner = (
+    <Alerts
+      single={compact}
+          alerts={alerts}
+          onShow={(al) => {
+            setAlerts((prev) => prev.filter((x) => x.id !== al.id));
+            select(al.hex, true);
+          }}
+          onDismiss={(id) => setAlerts((prev) => prev.filter((x) => x.id !== id))}
+        />
   );
 
   return (
     <main className={`app${selected ? " has-detail" : ""}`}>
-      <MapView
-        ref={map}
-        selected={selected}
-        follow={follow}
-        hidden={hidden}
-        route={drawnRoute}
-        pass={pass}
-        station={iss?.now ?? null}
-        padding={padding}
-        onSelect={(hex) => select(hex)}
-        onBounds={(b) => {
-          box.current = b;
-        }}
-        onInView={setInView}
-        onUserMove={() => setFollow(false)}
-      />
-
       <Console
         ramp={ramp}
         selected={selected}
@@ -307,7 +323,14 @@ export default function Tracker() {
         contrails={contrails}
         iss={iss}
         shownPass={pass?.start ?? null}
+        banner={compact ? banner : null}
+        onShowAll={showAll}
         onShowPass={(p: IssPass) => {
+          // A second press on the pass that is drawn takes its track off the map.
+          if (p.start === pass?.start) {
+            setPickedPass("none");
+            return;
+          }
           setPickedPass(p.start);
           setFollow(false);
           map.current?.overview(p.peakAt[0], p.peakAt[1]);
@@ -317,14 +340,7 @@ export default function Tracker() {
         onToggleNotify={toggleNotify}
       />
 
-      <Alerts
-        alerts={alerts}
-        onShow={(al) => {
-          setAlerts((prev) => prev.filter((x) => x.id !== al.id));
-          select(al.hex, true);
-        }}
-        onDismiss={(id) => setAlerts((prev) => prev.filter((x) => x.id !== id))}
-      />
+      {!compact && banner}
 
       <div className="map-tools" role="group" aria-label="Map controls">
         <button type="button" className="icon-btn" onClick={() => map.current?.zoomIn()} aria-label="Zoom in">
@@ -341,6 +357,23 @@ export default function Tracker() {
           <HomeGlyph />
         </button>
       </div>
+
+      <MapView
+        ref={map}
+        selected={selected}
+        follow={follow}
+        hidden={hidden}
+        route={drawnRoute}
+        pass={pass}
+        station={iss?.now ?? null}
+        padding={padding}
+        onSelect={(hex) => select(hex)}
+        onBounds={(b) => {
+          box.current = b;
+        }}
+        onInView={setInView}
+        onUserMove={() => setFollow(false)}
+      />
 
       {selected && (
         <DetailPanel

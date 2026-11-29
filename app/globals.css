@@ -85,6 +85,40 @@ a:hover {
   transform: rotate(45deg);
 }
 
+/* The mark that means "switched on": a filled aqua square, hollow when off. */
+.mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: var(--rule-hair) solid var(--color-rule-strong);
+}
+
+[aria-pressed="true"] > .mark {
+  background: var(--color-accent-2);
+  border-color: var(--color-accent-2);
+}
+
+:disabled > .mark {
+  border-color: var(--color-rule);
+}
+
+/* A button that reads as a link, for an action inside a sentence. */
+.link-btn {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-ink);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-rule-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  text-decoration-color: var(--color-accent);
+}
+
 /* ------------------------------------------------------------------ */
 /* Frame                                                               */
 /* ------------------------------------------------------------------ */
@@ -376,6 +410,61 @@ a:hover {
   max-width: 34ch;
 }
 
+/* A section that folds down to its title and a one-line answer. */
+.console-body > .fold {
+  padding: 0;
+}
+
+.fold-head button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--space-md) var(--space-lg);
+  background: none;
+  border: 0;
+  color: var(--color-muted);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.fold-head button:hover {
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+}
+
+.fold-head button:active {
+  background: var(--color-paper-3);
+}
+
+.fold-head button:focus-visible {
+  outline-offset: -2px;
+}
+
+.fold-head .section-title {
+  margin: 0;
+}
+
+.fold-summary {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fold.is-open .fold-head button {
+  padding-bottom: var(--space-sm);
+}
+
+.fold-body {
+  padding: 0 var(--space-lg) var(--space-md);
+}
+
 .near-list {
   margin: 0 calc(var(--space-sm) * -1);
 }
@@ -481,9 +570,14 @@ a:hover {
   flex: none;
 }
 
+.btn-switch {
+  gap: var(--space-sm);
+}
+
 .notify-note {
   color: var(--color-muted);
   font-size: var(--text-xs);
+  line-height: 1.4;
   max-width: 30ch;
 }
 
@@ -517,12 +611,22 @@ a:hover {
   font-size: var(--text-2xs);
 }
 
+/* The three words step in weight and brightness the way the bars of the strip do. */
 .band {
   font-weight: 500;
 }
 
 .band-unlikely {
   color: var(--color-muted);
+  font-weight: 400;
+}
+
+.band-possible {
+  color: var(--color-muted);
+}
+
+.band-likely {
+  font-weight: 600;
 }
 
 /* One bar an hour. Height and brightness both carry the chance, so it reads without colour. */
@@ -530,8 +634,8 @@ a:hover {
   display: flex;
   align-items: flex-end;
   gap: 1px;
-  height: 22px;
-  margin: var(--space-md) 0 var(--space-2xs);
+  height: 28px;
+  margin: var(--space-md) 0 0;
   border-bottom: var(--rule-hair) solid var(--color-rule);
 }
 
@@ -548,21 +652,29 @@ a:hover {
   background: var(--color-ink);
 }
 
-.strip-midnight {
+/* Noon and midnight: a gap in the bars, and a tick under the strip where the label hangs. */
+.strip-mark {
   border-left: var(--rule-hair) solid var(--color-paper);
 }
 
 .strip-days {
   position: relative;
-  height: 1rem;
+  height: 1.25rem;
   margin-bottom: var(--space-sm);
   color: var(--color-muted);
   font-size: var(--text-2xs);
+  line-height: 1;
+}
+
+.strip-days li {
+  padding-top: 6px;
 }
 
 .strip-days li + li {
   position: absolute;
   top: 0;
+  padding-left: 3px;
+  border-left: var(--rule-hair) solid var(--color-rule-strong);
 }
 
 .sky-note {
@@ -571,17 +683,45 @@ a:hover {
   line-height: 1.5;
 }
 
+.sky-note .num {
+  color: var(--color-ink);
+}
+
+/* A pass is a layer you switch on, not a selection: it takes the aqua mark, never the white frame. */
 .pass-row {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 7px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-md);
 }
 
-.pass-sky {
+.pass-row .mark {
+  margin-top: 5px;
+}
+
+.pass-row b {
+  font: 500 var(--text-sm) / 1.2 var(--font-body);
+}
+
+.pass-row .num {
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: inherit;
+}
+
+.pass-row b .num {
+  font-weight: 500;
+}
+
+.pass-row .pass-sky {
   color: var(--color-muted);
-  font-size: var(--text-xs);
 }
 
-.pass-sky-visible {
+.pass-row .pass-sky-visible {
   color: var(--color-accent-2);
+}
+
+.fold-body > .near-list + .sky-note {
+  margin-top: var(--space-sm);
 }
 
 /* Filter chips: a filled aqua marker when on, a hollow one when off. */
@@ -646,7 +786,11 @@ a:hover {
   background: var(--color-paper-3);
 }
 
-/* Altitude legend */
+/* Altitude legend: the key to the map, directly under the filters that share its section. */
+
+.legend-title {
+  margin-top: var(--space-lg);
+}
 
 .legend-bar {
   height: 6px;
@@ -685,17 +829,18 @@ a:hover {
   transform: translateX(-100%);
 }
 
-.console-foot {
-  display: grid;
-  gap: var(--space-xs);
+.console-body > .console-foot {
+  padding: 0;
+}
+
+.console-foot .fold-body {
   color: var(--color-muted);
   font-size: var(--text-2xs);
   line-height: 1.5;
 }
 
-.console-foot .num {
-  color: var(--color-ink);
-  font-size: var(--text-xs);
+.console-foot .fold-summary {
+  color: var(--color-muted);
 }
 
 .console-toggle {
@@ -952,11 +1097,18 @@ a:hover {
 }
 
 /* What a mosquito control flight is probably doing. Pink rule on top: this is the "look here" block. */
+/* The watch mark sits in the title. The panel itself stays flat: no pink rule, no fill. */
 .spray {
   display: grid;
   gap: var(--space-sm);
-  border-top-color: var(--color-accent);
   font-size: var(--text-xs);
+}
+
+.spray .section-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
 }
 
 .spray b {
@@ -1133,6 +1285,17 @@ a:hover {
   font-weight: 400;
 }
 
+/* A watched aircraft keeps its pink diamond when it is selected; the brackets stay white. */
+.reticle.is-watched .reticle-tag b::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 1px 1px;
+  background: var(--color-accent);
+  transform: rotate(45deg);
+}
+
 /* The leader from the tag back to the brackets. */
 .reticle-tag::before {
   content: "";
@@ -1254,7 +1417,7 @@ a:hover {
 
 .page-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-lg);
   padding: var(--space-xl) 0 var(--space-md);
@@ -1265,12 +1428,15 @@ a:hover {
 }
 
 .page-back {
-  color: var(--color-muted);
-  font-size: var(--text-xs);
+  gap: var(--space-sm);
 }
 
-.page-back:hover {
-  color: var(--color-ink);
+.page-end {
+  padding-top: var(--space-xl);
+}
+
+.page-end a {
+  text-decoration: none;
 }
 
 .page .horizon {
@@ -1287,6 +1453,15 @@ a:hover {
   margin-top: var(--space-lg);
 }
 
+/* Running text holds to about 68 characters a line; the figure and the rules keep the full column. */
+.page-body > p,
+.page-body > ul,
+.page-body > ol,
+.page-body > dl,
+.page-body > table {
+  max-width: 34rem;
+}
+
 .page-body h1 {
   font: 300 var(--text-xl) / 1.2 var(--font-display);
   letter-spacing: 0.2em;
@@ -1297,10 +1472,9 @@ a:hover {
   margin-top: calc(var(--space-xl) * 2);
   padding-top: var(--space-lg);
   border-top: var(--rule-hair) solid var(--color-rule);
-  font: 600 var(--text-xs) / 1.3 var(--font-display);
+  font: 600 var(--text-sm) / 1.3 var(--font-display);
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--color-muted);
 }
 
 .page-body h3 {
@@ -1329,7 +1503,7 @@ a:hover {
 
 .page-terms > div {
   display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
+  grid-template-columns: 9rem minmax(0, 1fr);
   gap: var(--space-lg);
 }
 
@@ -1405,6 +1579,20 @@ a:hover {
   font-size: var(--text-sm);
 }
 
+.page-figure .fig-narrow {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .page-figure .fig-wide {
+    display: none;
+  }
+
+  .page-figure .fig-narrow {
+    display: block;
+  }
+}
+
 .fig-band {
   fill: var(--color-paper-3);
 }
@@ -1445,6 +1633,13 @@ a:hover {
 .fig-none {
   stroke: var(--color-rule-strong);
   fill: var(--color-rule-strong);
+}
+
+/* The grey dot sits on the grey band; a ring of paper lifts it off. */
+.fig-none circle {
+  stroke: var(--color-paper);
+  stroke-width: 2;
+  paint-order: stroke;
 }
 
 .fig-short {
@@ -1539,8 +1734,32 @@ a:hover {
     max-height: calc(100dvh - var(--space-sm) * 2);
   }
 
+  /* The list and the sheet take turns: an open list has the whole screen, and the sheet returns when it closes. */
+  .list-open .detail {
+    display: none;
+  }
+
   .console-head {
     padding: var(--space-md) var(--space-md) var(--space-sm);
+  }
+
+  .fold-head button {
+    min-height: 2.75rem;
+    padding-inline: var(--space-md);
+  }
+
+  .fold-body {
+    padding: 0 var(--space-md) var(--space-md);
+  }
+
+  .sky-note a {
+    display: inline-block;
+    padding-block: var(--space-sm);
+  }
+
+  .console-foot .fold-body a {
+    display: inline-block;
+    padding-block: var(--space-xs);
   }
 
   .horizon {
@@ -1602,7 +1821,7 @@ a:hover {
   .btn,
   .chip,
   .icon-btn {
-    height: 2.25rem;
+    height: 2.5rem;
   }
 
   .icon-btn,
@@ -1612,6 +1831,7 @@ a:hover {
   }
 
   .near-row {
+    min-height: 2.75rem;
     padding-top: var(--space-sm);
     padding-bottom: var(--space-sm);
   }
@@ -1631,22 +1851,60 @@ a:hover {
     display: none;
   }
 
-  /* Directly under the closed top bar. */
+  /* Inside the top bar, between the search and the list, so an alert never lies over a row. */
   .alerts,
   .has-detail .alerts {
-    top: 9.75rem;
-    left: var(--space-sm);
-    right: var(--space-sm);
-    max-width: 30rem;
+    position: static;
+    flex: none;
+    padding: 0 var(--space-md) var(--space-sm);
     justify-items: stretch;
   }
 
+  /* Title and close on the first line, the facts and "Show" on the second: the title is never cut. */
   .banner {
-    gap: var(--space-sm);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: var(--space-xs) var(--space-sm);
+    padding: var(--space-xs) var(--space-xs) var(--space-sm) var(--space-md);
   }
 
   .banner-text {
-    flex: 1;
+    display: contents;
+  }
+
+  .banner-title {
+    align-self: center;
+    padding-top: 0;
+    line-height: 1.35;
+    white-space: normal;
+  }
+
+  .banner-sub {
+    grid-column: 1 / 3;
+    align-self: center;
+  }
+
+  .banner .icon-btn {
+    grid-area: 1 / 3;
+    justify-self: end;
+  }
+
+  .banner .btn {
+    grid-area: 2 / 3;
+  }
+
+  .alerts-more {
+    color: var(--color-muted);
+    font-size: var(--text-2xs);
+  }
+
+  /* The sub-line names the aircraft, the district and the likely mission: let it take two lines. */
+  .banner-sub {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.35;
+    white-space: normal;
   }
 
   .banner-title {
@@ -1656,11 +1914,11 @@ a:hover {
 
   .banner .btn,
   .banner .icon-btn {
-    height: 2.25rem;
+    height: 2.5rem;
   }
 
   .banner .icon-btn {
-    width: 2.25rem;
+    width: 2.5rem;
   }
 
   .detail {
@@ -1677,11 +1935,18 @@ a:hover {
 
   /* The map credit must stay in view, so it rides above the sheet; the scale bar can go. */
   .has-detail .maplibregl-ctrl-bottom-right {
-    bottom: 46dvh;
+    bottom: var(--sheet-h, 46dvh);
   }
 
   .has-detail .maplibregl-ctrl-scale {
     display: none;
+  }
+}
+
+/* The narrowest phones: three readouts in a row run into each other. */
+@media (max-width: 359px) {
+  .readouts {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 

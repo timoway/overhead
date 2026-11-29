@@ -25,6 +25,7 @@ const TOKENS = [
   "--map-grid",
   "--map-ring",
   "--map-airport",
+  "--map-orbit",
   "--color-accent",
   "--color-muted",
 ] as const;
@@ -390,19 +391,30 @@ export function buildStyle(c: Palette): StyleSpecification {
       type: "line",
       source: "iss",
       filter: ["==", ["geometry-type"], "LineString"],
-      paint: { "line-color": c["--map-label"], "line-width": 1.2, "line-dasharray": [1, 3] },
+      // Round caps on a dash of almost no length draw a row of dots.
+      layout: { "line-cap": "round" },
+      paint: { "line-color": c["--map-orbit"], "line-width": 2, "line-dasharray": [0.05, 2.8] },
+    },
+    // The station itself: a dot in a ring, so it cannot be taken for an airport or an aircraft.
+    {
+      id: "iss-now-ring",
+      type: "circle",
+      source: "iss",
+      filter: ["==", ["get", "now"], 1],
+      paint: {
+        "circle-radius": 9,
+        "circle-color": c["--map-halo"],
+        "circle-opacity": 0.6,
+        "circle-stroke-color": c["--map-orbit"],
+        "circle-stroke-width": 1.2,
+      },
     },
     {
       id: "iss-now",
       type: "circle",
       source: "iss",
       filter: ["==", ["get", "now"], 1],
-      paint: {
-        "circle-radius": 4.5,
-        "circle-color": c["--map-label"],
-        "circle-stroke-color": c["--map-halo"],
-        "circle-stroke-width": 2,
-      },
+      paint: { "circle-radius": 3, "circle-color": c["--map-orbit"] },
     },
     {
       id: "iss-label",
@@ -413,12 +425,13 @@ export function buildStyle(c: Palette): StyleSpecification {
         "text-field": ["get", "label"],
         "text-font": REGULAR,
         "text-size": 10.5,
-        "text-letter-spacing": 0.08,
+        "text-letter-spacing": 0.14,
+        "text-transform": "uppercase",
         "text-anchor": "left",
-        "text-offset": [0.9, 0],
+        "text-offset": [1.2, 0],
         "text-allow-overlap": true,
       },
-      paint: { "text-color": c["--map-label"], "text-halo-color": c["--map-halo"], "text-halo-width": 1.6 },
+      paint: { "text-color": c["--map-orbit"], "text-halo-color": c["--map-halo"], "text-halo-width": 1.8 },
     },
 
     // The selected flight.

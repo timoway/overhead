@@ -11,16 +11,18 @@ type Props = {
   alerts: WatchAlert[];
   onShow: (alert: WatchAlert) => void;
   onDismiss: (id: string) => void;
+  /** On a phone the alerts sit in the top bar, where there is room for one: the newest, and a count of the rest. */
+  single?: boolean;
 };
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 /** Watch alerts, newest on top. Each one stays until it is acted on or dismissed. */
-export function Alerts({ alerts, onShow, onDismiss }: Props) {
+export function Alerts({ alerts, onShow, onDismiss, single = false }: Props) {
   if (!alerts.length) return null;
   return (
     <div className="alerts">
-      {alerts.map((al) => (
+      {(single ? alerts.slice(0, 1) : alerts).map((al) => (
         <section key={al.id} className="banner" role="alert" aria-label={`${WATCH.label} alert`}>
           <i className="pip" aria-hidden="true" />
           <div className="banner-text">
@@ -41,6 +43,11 @@ export function Alerts({ alerts, onShow, onDismiss }: Props) {
           </button>
         </section>
       ))}
+      {single && alerts.length > 1 && (
+        <p className="alerts-more">
+          <span className="num">+{alerts.length - 1}</span> more. Each one is in the {WATCH.label} list.
+        </p>
+      )}
     </div>
   );
 }
