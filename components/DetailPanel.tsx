@@ -22,6 +22,7 @@ import { bearing, compassPoint, distanceNm } from "@/lib/geo";
 import { useNow } from "@/lib/hooks";
 import { missionOf } from "@/lib/mission";
 import { store } from "@/lib/store";
+import { GAP_S } from "@/lib/trail";
 import { sunElevation } from "@/lib/sun";
 import { useStoreVersion } from "@/lib/useStore";
 import type { End, Ends } from "@/lib/endpoints";
@@ -107,14 +108,18 @@ export function DetailPanel({ hex, ramp, ends, lookup, follow, onFollow, onFitRo
     const t1 = pts[pts.length - 1]?.[0] ?? 0;
     if (t1 - t0 < 180) return null;
     const top = Math.max(2000, ...pts.map((p) => p[3]));
-    const d = pts
-      .map((p, i) => {
-        const x = ((p[0] - t0) / (t1 - t0)) * 100;
-        const y = 30 - (Math.max(0, p[3]) / top) * 28;
-        return `${i ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`;
-      })
-      .join("");
-    return { d, top, minutes: (t1 - t0) / 60 };
+    // As on the map: a stretch nobody recorded is a dotted join, not a line.
+    let d = "";
+    let gaps = "";
+    let before = "";
+    pts.forEach((p, i) => {
+      const at = `${(((p[0] - t0) / (t1 - t0)) * 100).toFixed(2)} ${(30 - (Math.max(0, p[3]) / top) * 28).toFixed(2)}`;
+      const hole = i > 0 && p[0] - (pts[i - 1]?.[0] ?? 0) > GAP_S;
+      if (hole) gaps += `M${before}L${at}`;
+      d += `${i && !hole ? "L" : "M"}${at}`;
+      before = at;
+    });
+    return { d, gaps, top, minutes: (t1 - t0) / 60 };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hex, version]);
 
@@ -214,6 +219,7 @@ export function DetailPanel({ hex, ramp, ends, lookup, follow, onFollow, onFitRo
             </defs>
             <path d="M0 30.5H100" className="profile-base" />
             <path d={profile.d} className="profile-line" stroke="url(#profile-ramp)" />
+            {profile.gaps && <path d={profile.gaps} className="profile-line profile-gap" />}
           </svg>
           <figcaption className="num">
             Altitude, last {fmtDuration(profile.minutes)} · peak {fmtInt(profile.top)} ft

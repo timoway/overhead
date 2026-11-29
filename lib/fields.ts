@@ -6,7 +6,7 @@ import type { Field } from "@/lib/endpoints";
  */
 let pending: Promise<Field[]> | null = null;
 
-type Feature = { geometry: { coordinates: [number, number] }; properties: { code?: string; icao?: string; name?: string; city?: string; elev?: number; size?: number } };
+type Feature = { geometry: { coordinates: [number, number] }; properties: { code?: string; icao?: string; name?: string; city?: string; elev?: number; size?: number; airline?: number } };
 
 export function loadFields(): Promise<Field[]> {
   pending ??= fetch("/data/airports.geojson")
@@ -20,6 +20,7 @@ export function loadFields(): Promise<Field[]> {
         lat: geometry.coordinates[1],
         elev: p.elev ?? 0,
         size: p.size ?? 1,
+        airline: p.airline === 1,
       })),
     )
     .catch((err) => {

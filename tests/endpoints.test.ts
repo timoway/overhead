@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { fit, likelyDestination, resolveEnds, seenLanding, seenOrigin, type Field } from "../lib/endpoints.ts";
 import type { FlightRoute, TrailPoint } from "../lib/types.ts";
 
-const SRQ: Field = { code: "SRQ", name: "Sarasota Bradenton", lat: 27.3954, lon: -82.5544, elev: 30, size: 3 };
-const TPA: Field = { code: "TPA", name: "Tampa", lat: 27.9755, lon: -82.5332, elev: 26, size: 3 };
+const SRQ: Field = { code: "SRQ", name: "Sarasota Bradenton", lat: 27.3954, lon: -82.5544, elev: 30, size: 3, airline: true };
+const TPA: Field = { code: "TPA", name: "Tampa", lat: 27.9755, lon: -82.5332, elev: 26, size: 3, airline: true };
 const VNC: Field = { code: "VNC", name: "Venice Municipal", lat: 27.0716, lon: -82.4403, elev: 18, size: 1 };
 const FIELDS = [SRQ, TPA, VNC];
 const GROUND = -1;
@@ -140,4 +140,17 @@ test("a civil aircraft is not sent to an air force base that lies on the way", (
   const north = { lat: TPA.lat - 20 / 60, lon: TPA.lon, alt: 6000, gnd: false, trk: 2, vr: -900 };
   assert.equal(likelyDestination(north, [MCF, TPA], false)?.field.code, "TPA");
   assert.equal(likelyDestination({ ...north, mil: true }, [MCF, TPA], false)?.field.code, "MCF");
+});
+
+test("an airliner on a downwind leg is going to the airline airport it is passing, not the field beyond", () => {
+  const RSW: Field = { code: "RSW", name: "Southwest Florida International", lat: 26.5362, lon: -81.7552, elev: 30, size: 3, airline: true };
+  const APF: Field = { code: "APF", name: "Naples Municipal", lat: 26.1526, lon: -81.7753, elev: 8, size: 2 };
+  // AAL1248 on Sunday 2026-11-29: 11 NM south-south-east of Venice, down the coast, 37 NM from Fort Myers.
+  const down = { lat: 26.87, lon: -82.33, alt: 11475, gnd: false, trk: 152, vr: -1792 };
+  assert.equal(likelyDestination(down, [RSW, APF], true)?.field.code, "RSW");
+  // A light aircraft on the same line is still read as going where it points.
+  assert.equal(likelyDestination(down, [RSW, APF], false)?.field.code, "APF");
+  // Close in and lined up, an airliner is going to that field whatever its timetable.
+  const final = { lat: APF.lat + 5 / 60, lon: APF.lon, alt: 1600, gnd: false, trk: 180, vr: -700 };
+  assert.equal(likelyDestination(final, [RSW, APF], true)?.field.code, "APF");
 });

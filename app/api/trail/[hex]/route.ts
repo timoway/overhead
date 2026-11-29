@@ -1,11 +1,30 @@
-import { getTrail } from "@/lib/server/feed";
+import { findCell, getCell, getTrail } from "@/lib/server/feed";
+import { flightHistory } from "@/lib/server/history";
+import { mergeTrails } from "@/lib/trail";
 import type { TrailPayload } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: Request, ctx: { params: Promise<{ hex: string }> }) {
-  const { hex } = await ctx.params;
-  if (!/^~?[0-9a-fA-F]{6}$/.test(hex)) return Response.json({ error: "Bad hex" }, { status: 400 });
-  const body: TrailPayload = { pts: getTrail(hex) };
-  return Response.json(body, { headers: { "cache-control": "no-store" } });
+/**
+ * The track of one aircraft: what this server recorded, and the earlier part of the flight
+ * from OpenSky. The earlier part is only asked for when the aircraft is on the air right now
+ * in the cell the caller names, so a visitor cannot make this server look up arbitrary
+ * aircraft elsewhere.
+ */
+export async function GET(req: Request, ctx: { params: Promise<{ hex: string }> }) {
+  const hex = (await ctx.params).hex.toLowerCase();
+  const query = new URL(req.url).searchParams;
+  const cell = findCell(query.get("cell") ?? "");
+  if (!/^~?[0-9a-f]{6}$/.test(hex) || [...query.keys()].some((k) => k !== "cell")) {
+    return Response.json({ error: "Bad request" }, { status: 400, headers: { "cache-control": "no-store" } });
+  }
+  let pts = getTrail(hex);
+  // A "~" address is not a real aircraft address; OpenSky cannot know it.
+  if (cell && !hex.startsWith("~")) {
+    const inRange = await getCell(cell).then(({ ac }) => ac.some((a) => a.hex === hex), () => false);
+    if (inRange) pts = mergeTrails(pts, await flightHistory(hex));
+  }
+  const body: TrailPayload = { pts };
+  // Shared for two minutes: the browser records the newest part itself, and OpenSky is asked less.
+  return Response.json(body, { headers: { "cache-control": "public, max-age=0, s-maxage=120" } });
 }

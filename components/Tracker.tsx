@@ -30,6 +30,7 @@ const HIDDEN_KEY = "overhead-hidden";
 const NOTIFY_KEY = "overhead-notify";
 const SAT_KEY = "overhead-sat";
 const MAX_ALERTS = 3;
+const HISTORY_EVERY_MS = 10 * 60_000;
 
 export default function Tracker() {
   const map = useRef<MapHandle>(null);
@@ -211,20 +212,31 @@ export default function Tracker() {
   const present = Boolean(sel);
   if (sel) focus.current = { lat: sel.lat, lon: sel.lon };
 
-  /* Trail history the server may have: from before this tab opened, or from a gap while it was away. */
+  /* The flight so far, from the server: from before this tab opened, or from a gap while it was away.
+     Asked again now and then, because this tab's own record only reaches back under an hour. */
   useEffect(() => {
     if (!selected || !present) return;
     let cancelled = false;
-    fetch(`/api/trail/${selected}`)
-      .then((r) => (r.ok ? (r.json() as Promise<TrailPayload>) : null))
-      .then((body) => {
-        if (!cancelled && body) store.backfill(selected, body.pts);
-      })
-      .catch(() => {
-        /* The browser's own trail still draws. */
-      });
+    const load = () => {
+      if (document.hidden) return;
+      // The server asks for the earlier part only for an aircraft it can see in the cell we name.
+      const cell = focus.current && cellOf(focus.current);
+      fetch(`/api/trail/${selected}?cell=${cell?.id ?? ""}`)
+        .then((r) => (r.ok ? (r.json() as Promise<TrailPayload>) : null))
+        .then((body) => {
+          if (!cancelled && body) store.backfill(selected, body.pts);
+        })
+        .catch(() => {
+          /* The browser's own trail still draws. */
+        });
+    };
+    load();
+    const timer = setInterval(load, HISTORY_EVERY_MS);
+    document.addEventListener("visibilitychange", load);
     return () => {
       cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
     };
   }, [selected, present]);
 

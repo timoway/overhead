@@ -82,6 +82,8 @@ for (const r of rows) {
       city: r[col.municipality] || "",
       elev: Number.isFinite(elevation) ? elevation : null,
       size,
+      // Airlines fly here on a timetable. An airliner on its way down is most likely going to one of these.
+      ...(r[col.scheduled_service] === "yes" ? { airline: 1 } : {}),
     },
   });
 }

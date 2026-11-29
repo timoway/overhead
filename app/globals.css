@@ -1328,6 +1328,11 @@ a:hover {
   vector-effect: non-scaling-stroke;
 }
 
+.profile-gap {
+  stroke: var(--color-accent);
+  stroke-dasharray: 0.1 5;
+}
+
 .profile figcaption {
   margin-top: 6px;
   color: var(--color-muted);

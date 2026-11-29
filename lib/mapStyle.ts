@@ -449,7 +449,14 @@ export function buildStyle(c: Palette): StyleSpecification {
       paint: { "text-color": c["--map-orbit"], "text-halo-color": c["--map-halo"], "text-halo-width": 1.8 },
     },
 
-    // The selected flight.
+    // The selected flight. The line back to a scheduled origin sits on a dark hairline, so it holds over pale cloud.
+    {
+      id: "route-behind-casing",
+      type: "line",
+      source: "route",
+      filter: ["==", ["get", "kind"], "behind"],
+      paint: { "line-color": c["--map-halo"], "line-width": 3.2, "line-opacity": 0.55 },
+    },
     {
       id: "route-behind",
       type: "line",
@@ -474,7 +481,8 @@ export function buildStyle(c: Palette): StyleSpecification {
       layout: { "line-cap": "round" },
       paint: { "line-color": c["--color-accent"], "line-width": 1.8, "line-dasharray": [0.4, 2.6], "line-opacity": 0.8 },
     },
-    // A stretch of the track nobody recorded: muted dots, each on a dark dot so the row holds over pale cloud.
+    // A stretch of the track nobody recorded: pink dots, each on a dark dot so the row holds over pale cloud.
+    // Pink and dotted is "where this aircraft probably was or will be", behind it and ahead of it.
     // A dash is measured in line widths, so the two rows get one spacing: 5 × 1.32 = 2.2 × 3.
     {
       id: "trail-gap-casing",
@@ -490,7 +498,7 @@ export function buildStyle(c: Palette): StyleSpecification {
       source: "route",
       filter: ["==", ["get", "kind"], "gap"],
       layout: { "line-cap": "round" },
-      paint: { "line-color": c["--color-muted"], "line-width": 2.2, "line-dasharray": [0.05, 2.95] },
+      paint: { "line-color": c["--color-accent"], "line-width": 2.2, "line-dasharray": [0.05, 2.95] },
     },
     {
       id: "trail-casing",

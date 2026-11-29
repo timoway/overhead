@@ -51,6 +51,8 @@ export const CREDITS = {
   positionsFallback: { label: "adsb.lol", href: "https://adsb.lol/" },
   routes: { label: "adsbdb", href: "https://www.adsbdb.com/" },
   routesToo: { label: "adsb.lol", href: "https://www.adsb.lol/" },
+  /** The part of a selected flight from before anyone had the map open. */
+  history: { label: "OpenSky Network", href: "https://opensky-network.org/" },
   airports: { label: "OurAirports", href: "https://ourairports.com/" },
   weather: { label: "Open-Meteo", href: "https://open-meteo.com/" },
   orbits: { label: "CelesTrak", href: "https://celestrak.org/" },

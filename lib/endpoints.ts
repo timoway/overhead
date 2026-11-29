@@ -14,7 +14,17 @@ import type { FlightRoute, TrailPoint } from "./types.ts";
  */
 
 /** An airport as these rules need it. `size` is 3 for large, 2 for medium, 1 for small. */
-export type Field = { code: string; name: string; city?: string; lat: number; lon: number; elev: number; size: number };
+export type Field = {
+  code: string;
+  name: string;
+  city?: string;
+  lat: number;
+  lon: number;
+  elev: number;
+  size: number;
+  /** Airlines fly here on a timetable. */
+  airline?: boolean;
+};
 
 export type SeenOrigin = {
   field: Field;
@@ -88,7 +98,11 @@ const MILITARY = /Air Force|\bAFB\b|Naval|\bNAS\b|\bNOLF\b|Army|\bAAF\b|Air Rese
 
 /**
  * Where it is probably going. Nothing is said for an aircraft in cruise or climbing: its
- * destination could be anywhere ahead. `airliner` keeps big aircraft off small fields.
+ * destination could be anywhere ahead.
+ *
+ * An `airliner` is held to airports with airline service until it is close in. That leaves few
+ * candidates, so it may be pointed further off one: an arrival flies a downwind leg past its
+ * airport, aimed at a smaller field beyond, and that field is not where it is going.
  */
 export function likelyDestination(a: Flying, fields: Field[], airliner: boolean): Destination | null {
   if (a.gnd) {
@@ -104,6 +118,7 @@ export function likelyDestination(a: Flying, fields: Field[], airliner: boolean)
     if (airliner && field.size < 2) continue;
     if (Math.abs(field.lat - a.lat) * 60 > 60) continue;
     const nm = distanceNm(a.lat, a.lon, field.lat, field.lon);
+    if (airliner && !field.airline && nm > 15) continue;
     const above = a.alt - field.elev;
     if (above < 0) continue;
     // A normal descent covers about 3 NM for each 1,000 ft. Allow twice that, plus room to manoeuvre;
@@ -111,7 +126,7 @@ export function likelyDestination(a: Flying, fields: Field[], airliner: boolean)
     if (nm > (above / 1000) * 6 + 6 || nm < (above / 1000) * 1.5 - 2) continue;
     const off = Math.abs(((a.trk - bearing(a.lat, a.lon, field.lat, field.lon) + 540) % 360) - 180);
     // Far out it must be pointed nearly at the field; close in, a pattern or a base leg is allowed.
-    if (off > (nm < 6 ? 70 : 25)) continue;
+    if (off > (nm < 6 ? 70 : airliner ? 35 : 25)) continue;
     if (!a.mil && MILITARY.test(field.name) && !SHARED.test(field.name)) continue;
     // Pointing matters most, then closeness; a bigger airport wins a near tie.
     const score = off + nm * 0.8 - field.size * 4;

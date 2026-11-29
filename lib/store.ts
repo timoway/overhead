@@ -28,6 +28,11 @@ export type Status = {
 type Listener = () => void;
 
 const aircraft = new Map<string, Aircraft>();
+/**
+ * The server's history of the one aircraft last asked about. It is kept apart from the rolling
+ * trail below, which holds under an hour: a whole flight would be pushed out of it point by point.
+ */
+let history: { hex: string; pts: TrailPoint[] } | null = null;
 /** hex → flat [tSec, lat, lon, alt, tSec, lat, lon, alt, …] */
 const trails = new Map<string, number[]>();
 const listeners = new Set<Listener>();
@@ -119,22 +124,20 @@ export const store = {
     return destination(a.lat, a.lon, a.trk, (a.gs * dt) / 3600);
   },
 
+  /** Everything known of this aircraft's track: what this tab recorded, and the server's history where it has one. */
   trail(hex: string): TrailPoint[] {
-    const flat = trails.get(hex);
-    if (!flat) return [];
+    const flat = trails.get(hex) ?? [];
     const out: TrailPoint[] = [];
     for (let i = 0; i + 3 < flat.length; i += 4) {
       out.push([flat[i] ?? 0, flat[i + 1] ?? 0, flat[i + 2] ?? 0, flat[i + 3] ?? 0]);
     }
-    return out;
+    return history?.hex === hex ? mergeTrails(out, history.pts) : out;
   },
 
-  /** Merge the server's history into what the browser has seen itself: older points, and any hole. */
+  /** The server's history of one flight: its earlier part, and any hole in what this tab recorded. */
   backfill(hex: string, pts: TrailPoint[]) {
-    const mine = store.trail(hex);
-    const merged = mergeTrails(mine, pts);
-    if (merged.length === mine.length) return;
-    trails.set(hex, merged.slice(-TRAIL_MAX).flat());
+    if (!pts.length) return;
+    history = { hex, pts };
     emit();
   },
 };
