@@ -30,13 +30,13 @@ const dayAfter = (t: number) => dayKey.format(Date.parse(`${dayKey.format(t)}T12
 const dayName = (t: number, now: number) =>
   dayKey.format(t) === dayKey.format(now) ? "Today" : dayKey.format(t) === dayAfter(now) ? "Tomorrow" : weekday.format(t);
 
-/** "until 9 PM", "2 PM to midnight", "all day": the hours an outlook covers, as a person would say them. */
+/** "until midnight", "2 PM to 9 PM", "all day": the hours an outlook covers, as a person would say them. */
 function hoursText(o: Outlook, dayHours: { t: number }[], now: number): string {
   const end = o.to + HOUR_MS;
   const endText = hourText.format(end) === "12 AM" ? "midnight" : hourText.format(end);
   const first = dayHours[0]?.t ?? o.from;
   const last = dayHours[dayHours.length - 1]?.t ?? o.to;
-  if (o.from <= now) return o.to === last ? "for the rest of the day" : `until ${endText}`;
+  if (o.from <= now) return `until ${endText}`;
   if (o.from === first && o.to === last && dayHours.length >= 23) return "all day";
   return `${hourText.format(o.from)} to ${endText}`;
 }

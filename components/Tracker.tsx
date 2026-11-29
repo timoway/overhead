@@ -41,7 +41,8 @@ function plausible(route: FlightRoute, a: Aircraft): boolean {
   // En route, but pointed away from where the schedule says it is going.
   if (!a.gnd && a.trk !== undefined && flown > 40 && left > 40) {
     const off = Math.abs(((a.trk - bearing(a.lat, a.lon, d.lat, d.lon) + 540) % 360) - 180);
-    if (off > 100) return false;
+    // Weather and traffic bend a route by tens of degrees, not by this much.
+    if (off > 75) return false;
   }
   return true;
 }
