@@ -1,9 +1,12 @@
-import { labelOf } from "@/lib/classify";
+import { MISSIONS } from "@/lib/agencies";
+import { isHelicopter, labelOf } from "@/lib/classify";
 import { WATCH } from "@/lib/config";
 import { QUIET_MS, blank, sight, type Memory } from "@/lib/flights";
 import { fmtDistance, titleCase } from "@/lib/format";
 import { bearing, compassPoint, distanceNm } from "@/lib/geo";
+import { missionOf, type Mission } from "@/lib/mission";
 import { store } from "@/lib/store";
+import { sunElevation } from "@/lib/sun";
 import { watchOwner } from "@/lib/watch";
 
 /**
@@ -16,6 +19,8 @@ export type WatchAlert = {
   id: string;
   hex: string;
   kind: "takeoff" | "airborne";
+  /** What the flight is probably for, read from the time of day and the kind of aircraft. */
+  mission: Mission;
   label: string;
   owner: string;
   desc?: string;
@@ -80,6 +85,7 @@ export function scanWatch(now = Date.now()): WatchAlert[] {
       id: `${a.hex}-${now}`,
       hex: a.hex,
       kind,
+      mission: missionOf(isHelicopter(a), sunElevation(now, a.lat, a.lon)),
       label: labelOf(a),
       owner,
       desc: a.desc ?? a.type,
@@ -122,5 +128,5 @@ export function systemNotify(title: string, body: string, tag: string, onOpen?: 
 
 /** The one-line description of an alert, as the system notification shows it. */
 export function alertBody(al: WatchAlert): string {
-  return [al.label, al.desc && titleCase(al.desc), al.owner, alertPlace(al)].filter(Boolean).join(" · ");
+  return [al.label, al.desc && titleCase(al.desc), al.owner, MISSIONS[al.mission].line, alertPlace(al)].filter(Boolean).join(" · ");
 }

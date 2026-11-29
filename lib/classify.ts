@@ -13,11 +13,17 @@ export const GROUPS: { id: Group; label: string }[] = [
   { id: "ground", label: "On ground" },
 ];
 
+/** Type designators of the helicopters that work this region, for aircraft that broadcast no category. */
+const HELICOPTER_TYPES = new Set(["AS50", "B06", "B407", "B429", "B47G", "B505", "EC30", "EC35", "EC45", "H500", "R22", "R44", "R66", "S76", "UH1"]);
+
+export function isHelicopter(a: Aircraft): boolean {
+  return a.cat === "A7" || (a.type !== undefined && HELICOPTER_TYPES.has(a.type));
+}
+
 /** Which silhouette to draw. Driven by the ADS-B emitter category the aircraft itself broadcasts. */
 export function shapeOf(a: Aircraft): Shape {
+  if (isHelicopter(a)) return "heli";
   switch (a.cat) {
-    case "A7":
-      return "heli";
     case "A5":
       return "heavy";
     case "A3":
@@ -45,7 +51,7 @@ export function groupOf(a: Aircraft): Group {
   if (a.gnd) return "ground";
   if (isWatched(a)) return "watch";
   if (a.mil) return "military";
-  if (a.cat === "A7") return "heli";
+  if (isHelicopter(a)) return "heli";
   if (a.cat === "A3" || a.cat === "A4" || a.cat === "A5") return "airline";
   if (!a.cat && a.alt !== null && a.alt > 24000) return "airline";
   return "private";

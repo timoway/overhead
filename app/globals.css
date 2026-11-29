@@ -951,6 +951,22 @@ a:hover {
   font-weight: 500;
 }
 
+/* What a mosquito control flight is probably doing. Pink rule on top: this is the "look here" block. */
+.spray {
+  display: grid;
+  gap: var(--space-sm);
+  border-top-color: var(--color-accent);
+  font-size: var(--text-xs);
+}
+
+.spray b {
+  font-weight: 600;
+}
+
+.spray p:not(:first-child) {
+  color: var(--color-muted);
+}
+
 .route-ends {
   display: flex;
   justify-content: space-between;

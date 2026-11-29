@@ -1,6 +1,7 @@
 "use client";
 
 import { WATCH } from "@/lib/config";
+import { MISSIONS } from "@/lib/agencies";
 import { alertPlace, type WatchAlert } from "@/lib/alerts";
 import { titleCase } from "@/lib/format";
 import { watchShort } from "@/lib/watch";
@@ -27,7 +28,7 @@ export function Alerts({ alerts, onShow, onDismiss }: Props) {
               {WATCH.label} · <span>{al.kind === "takeoff" ? "took off" : "in the air"}</span>
             </p>
             <p className="banner-sub num">
-              {[al.label, al.desc && titleCase(al.desc), watchShort(al.owner), alertPlace(al), clock.format(al.at)]
+              {[al.label, al.desc && titleCase(al.desc), watchShort(al.owner), MISSIONS[al.mission].short, alertPlace(al), clock.format(al.at)]
                 .filter(Boolean)
                 .join(" · ")}
             </p>

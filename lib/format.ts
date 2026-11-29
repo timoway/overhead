@@ -81,14 +81,19 @@ export const fmtEmergency = (code: string) => EMERGENCIES[code] ?? "Emergency";
 const KEEP_UPPER = /^(LLC|USA|US|II|III|IV|LP|LLP|PLC|NA)\.?$/;
 const SMALL_WORDS = /^(of|and|the|for|de|la)$/;
 
-/** "BOEING 737-800" → "Boeing 737-800". Registry data arrives in capitals. */
+/**
+ * "BOEING 737-800" → "Boeing 737-800". Registry data arrives in capitals, and some of it
+ * half in capitals ("BEECH 90 King Air"), so a string that is already mixed keeps its short
+ * all-capital words: they are more likely a code (ATR, CRJ) than a shouted name.
+ */
 export function titleCase(s: string): string {
-  if (s !== s.toUpperCase()) return s;
+  const mixed = s !== s.toUpperCase();
   return s
     .split(" ")
     .map((word, i) => {
       // Model numbers and a few company suffixes stay as they are.
       if (/\d/.test(word) || KEEP_UPPER.test(word)) return word;
+      if (mixed && (word !== word.toUpperCase() || word.length < 4)) return word;
       const lower = word.toLowerCase();
       if (i > 0 && SMALL_WORDS.test(lower)) return lower;
       return lower.replace(/(^|[-/'(])([a-z])/g, (_, pre: string, ch: string) => pre + ch.toUpperCase());

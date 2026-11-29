@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ALT_STOPS, type Ramp } from "@/lib/altitude";
-import { labelOf, shapeOf } from "@/lib/classify";
+import { MISSIONS, agencyOf } from "@/lib/agencies";
+import { isHelicopter, labelOf, shapeOf } from "@/lib/classify";
 import { HOME } from "@/lib/config";
 import {
   fmtAge,
@@ -19,7 +20,9 @@ import {
 } from "@/lib/format";
 import { bearing, compassPoint, distanceNm } from "@/lib/geo";
 import { useNow } from "@/lib/hooks";
+import { missionOf } from "@/lib/mission";
 import { store } from "@/lib/store";
+import { sunElevation } from "@/lib/sun";
 import { useStoreVersion } from "@/lib/useStore";
 import type { FlightRoute } from "@/lib/types";
 import { watchOwner } from "@/lib/watch";
@@ -45,7 +48,7 @@ type Props = {
 
 export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, onClose }: Props) {
   const version = useStoreVersion();
-  useNow(1000);
+  const now = useNow(1000);
   const a = store.get(hex);
   const panel = useRef<HTMLElement>(null);
   const [copied, setCopied] = useState<"no" | "yes" | "failed">("no");
@@ -127,7 +130,8 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
   const color = ramp ? (a.gnd ? ramp.ground : ramp.at(a.alt)) : "currentColor";
   const airline = route.status === "ok" || route.status === "mismatch" ? route.route.airline : undefined;
   // The feed sometimes leaves the owner out; the watch list still knows who flies it.
-  const sub = [airline ?? (a.op ? titleCase(a.op) : (watchOwner(a) ?? undefined)), a.type, a.reg].filter(Boolean).join(" · ");
+  const owner = watchOwner(a);
+  const sub = [airline ?? (a.op ? titleCase(a.op) : (owner ?? undefined)), a.type, a.reg].filter(Boolean).join(" · ");
   const climbingTo = !a.gnd && a.sel !== undefined && a.alt !== null && Math.abs(a.sel - a.alt) > 400 ? a.sel : null;
 
   let leg: { flown: number; left: number; fraction: number; eta: number | null } | null = null;
@@ -163,6 +167,8 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
           {fmtEmergency(a.emg)} declared{a.sqk ? ` · squawk ${a.sqk}` : ""}
         </p>
       )}
+
+      {owner && <Spray owner={owner} helicopter={isHelicopter(a)} sunDeg={sunElevation(now, a.lat, a.lon)} />}
 
       <section className="route" aria-label="Route">
         {route.status === "ok" && leg && (
@@ -312,4 +318,31 @@ function profileStops(top: number, ramp: Ramp | null): [number, string][] {
   if (!ramp) return [[0, "currentColor"]];
   const inside = ALT_STOPS.filter((ft) => ft > 0 && ft < top).map((ft): [number, string] => [ft / top, ramp.at(ft)]);
   return [[0, ramp.at(0)], ...inside, [1, ramp.at(top)]];
+}
+
+
+/**
+ * For a mosquito control aircraft: what the flight is probably for, what the agency says it
+ * applies on such a flight, and where the agency posts the real answer.
+ */
+function Spray({ owner, helicopter, sunDeg }: { owner: string; helicopter: boolean; sunDeg: number }) {
+  const mission = missionOf(helicopter, sunDeg);
+  const agency = agencyOf(owner);
+  const products = mission === "unclear" ? undefined : agency?.[mission];
+  return (
+    <section className="spray" aria-label="Mosquito control flight">
+      <p>
+        <b>{MISSIONS[mission].line}.</b> {MISSIONS[mission].why}
+      </p>
+      {products && <p>{products}</p>}
+      {agency?.notice && (
+        <p>
+          <a href={agency.notice.href} target="_blank" rel="noopener noreferrer">
+            {agency.notice.label}
+          </a>
+        </p>
+      )}
+      <p className="sky-note">The app cannot see what is on board. This is read from the time of day and the kind of aircraft.</p>
+    </section>
+  );
 }

@@ -8,7 +8,7 @@ A live tactical display of the sky over the US Southeast, centred on Venice, Flo
 
 The aircraft a volunteer receiver network can hear, coloured by altitude and moving in real time. Pick one for its track, its route and the numbers a pilot reads off the panel. On top of that it answers three questions I kept asking:
 
-- **Is that the mosquito control helicopter?** A watch list, and an alert when one takes off near Sarasota.
+- **Is that the mosquito control helicopter, and what is it spraying?** A watch list, an alert when one takes off near Sarasota, and what the agency says it applies on that kind of flight.
 - **Will today's contrails last?** A forecast of persistent contrails from a 51-member weather ensemble.
 - **When is the space station next overhead?** Its ground track on the map and whether you can see it.
 
@@ -21,6 +21,8 @@ No accounts, no API keys, no database, no tracking. It is a personal, non-commer
 **Aircraft move between updates.** Positions arrive every few seconds; the map draws several times a second by projecting each aircraft along its last track and speed for at most 25 seconds. The browser and the feed disagree about what time it is, so the offset is the smallest difference seen in the last minute: a cached answer can only make it look larger. [`lib/store.ts`](lib/store.ts)
 
 **One alert per flight, on a signal that drops out.** A spraying helicopter at 200 feet disappears from every receiver for minutes at a time, so a flight is defined by silence: an aircraft is on a new flight when it has not been seen airborne in the area for 20 minutes, or has since sat on the ground for two. "Took off" is claimed only when it was seen on the ground first, or first seen low and climbing; otherwise the alert says "in the air". A gap in coverage longer than 20 minutes will alert twice for one flight. The memory survives a reload, and a background window with alerts on keeps one slow poll going. [`lib/flights.ts`](lib/flights.ts), [`tests/flights.test.ts`](tests/flights.test.ts)
+
+**It says what a spray flight is probably doing, and how it knows.** Nobody publishes which product is on which aircraft. But the two kinds of treatment do not overlap: larvicide goes onto standing water from a helicopter in daylight, and adulticide is sprayed as a mist after sunset, when adult mosquitoes fly. So the app reads the Sun's height where the aircraft is and the kind of aircraft, says "probably", quotes what that agency itself lists for such a flight, and links the agency's own notice for today. A fixed-wing aircraft in daylight gets "purpose not clear". [`lib/mission.ts`](lib/mission.ts), [`lib/agencies.ts`](lib/agencies.ts)
 
 **A contrail forecast that says how sure it is.** A contrail forms when the exhaust mixes through liquid saturation (the Schmidt-Appleman criterion) and lasts when the air is supersaturated over ice. Both tests run on temperature and humidity at three cruise levels for each of the 51 members of the ECMWF ensemble; the share of members that find a lasting contrail at any level is the chance. The model is pinned on purpose: the provider's default blend switches to models that report humidity over liquid water, which reads 30 to 40 points lower at these temperatures and would almost never show a contrail day. A [2025 study of ECMWF forecasts](https://acp.copernicus.org/articles/25/18051/2025/) found that a 97 % humidity threshold catches about 60 % of real cases with about 55 % precision, so the screen says "read this like a chance of rain". The app explains the method in plain words, with a diagram drawn from the same functions, at [/contrails](https://overhead-pied.vercel.app/contrails). [`lib/contrails.ts`](lib/contrails.ts), [`tests/contrails.test.ts`](tests/contrails.test.ts)
 
@@ -50,7 +52,7 @@ lib/                config, geometry, altitude ramp, icons, map style, store, po
                     the flight rule, contrail physics, space station passes, the watch list
 lib/server/         the only server code that calls outside services
                     (the browser itself loads only map tiles and glyphs, from OpenFreeMap)
-tests/              the contrail physics, the flight rule, the sun and the geometry
+tests/              the contrail physics, the flight and mission rules, the sun and the geometry
 tokens.css          every colour and face, and the type and spacing scale
 ```
 
@@ -72,7 +74,7 @@ Then open http://localhost:4317.
 | --- | --- |
 | `npm run dev` | Development server on port 4317 |
 | `npm run build` then `npm start` | Production build, same port |
-| `npm test` | Unit tests: contrail physics, the flight rule, sun geometry, distances |
+| `npm test` | Unit tests: contrail physics, the flight and mission rules, sun geometry, distances |
 | `npm run typecheck` | TypeScript, strict, no emit |
 | `npm run airports` | Rebuild `public/data/airports.geojson` from OurAirports |
 | `npm run watchlist` | Rebuild `lib/watchFleet.ts` from the open aircraft database |
@@ -91,6 +93,7 @@ To make it about somewhere else, start in `lib/config.ts`: the home point and it
 | Base map | [OpenFreeMap](https://openfreemap.org/) vector tiles, © OpenMapTiles, © OpenStreetMap contributors | Attribution on the map. |
 | Airports | [OurAirports](https://ourairports.com/) | Public domain. Baked into the repo. |
 | Watch list owners | FAA registry, by way of [tar1090-db](https://github.com/wiedehopf/tar1090-db) | Public record. Baked into the repo. |
+| Spray products and notices | Each mosquito control agency's own pages | Quoted in `lib/agencies.ts`, with a link to each agency's notice page. |
 
 The contrail tests follow Schumann (1996) and Ponater et al. (2002), with saturation pressures from Murphy and Koop (2005). The formulas and constants are the ones [pycontrails](https://github.com/contrailcirrus/pycontrails) uses; the unit tests hold the code to formation thresholds computed independently.
 
@@ -100,7 +103,8 @@ Positions come from hobbyists with antennas. Coverage is good over land and thin
 
 - **Track history is what someone watched.** The browser and each server instance keep about 45 minutes per aircraft, in memory. Nothing is written to disk. A track survives a gap in coverage, but it starts when a viewer opens the app.
 - **Alerts need the app open.** A desktop browser window in the background still checks once a minute. There is no push to a closed app, and phone browsers that only allow notifications from a service worker show alerts inside the app only.
-- **The watch list is what the registry says.** It finds aircraft registered to a mosquito control district. A county that flies under another name, or hires a contractor, is not on it.
+- **The watch list is what the registry says, plus what was traced by hand.** It finds aircraft registered to a mosquito control district. Two counties needed more: Hillsborough registers its helicopters to the county commission, and Sarasota hires a contractor, whose three known aircraft were matched to the county's published missions. Another aircraft from that contractor's fleet would be missed.
+- **What a flight is spraying is an inference.** It comes from the time of day and the kind of aircraft, with the products each agency listed on 2026-11-28. Only the agency's notice is authoritative.
 - **The contrail forecast is one point.** It reads the air over home, not along each flight path, and it cannot tell new contrail cirrus from natural cirrus that is already there.
 - **Routes are a best guess**, and private flights do not publish one.
 - **Not every aircraft is here.** One that does not broadcast its position, or is out of range of every receiver, does not appear.
