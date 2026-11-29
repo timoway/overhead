@@ -8,11 +8,15 @@ import { fmtAltShort, fmtDistance, fmtInt, trendOf } from "@/lib/format";
 import { bearing, compassPoint, distanceNm } from "@/lib/geo";
 import { useNow } from "@/lib/hooks";
 import { store } from "@/lib/store";
+import type { ContrailPayload } from "@/lib/contrails";
+import type { IssPass } from "@/lib/iss";
+import type { Iss } from "@/lib/useSky";
 import { useStoreVersion } from "@/lib/useStore";
 import type { Aircraft } from "@/lib/types";
 import { isWatched, watchOwner, watchShort } from "@/lib/watch";
 import { ChevronGlyph, PlaneGlyph } from "./Glyphs";
 import { Search } from "./Search";
+import { ContrailOutlook, IssPasses } from "./Sky";
 
 const NEAREST = 7;
 const NEAR_LIMIT_NM = 150;
@@ -34,6 +38,11 @@ type Props = {
   inView: number;
   compact: boolean;
   notify: Notify;
+  contrails: ContrailPayload | null;
+  iss: Iss | null;
+  /** Start time of the pass whose track is on the map. */
+  shownPass: number | null;
+  onShowPass: (pass: IssPass) => void;
   onPick: (hex: string) => void;
   onToggleGroup: (g: Group) => void;
   onToggleNotify: () => void;
@@ -42,7 +51,21 @@ type Props = {
 type Near = { a: Aircraft; nm: number; brg: number };
 type Watched = Near & { owner: string };
 
-export function Console({ ramp, selected, hidden, inView, compact, notify, onPick, onToggleGroup, onToggleNotify }: Props) {
+export function Console({
+  ramp,
+  selected,
+  hidden,
+  inView,
+  compact,
+  notify,
+  contrails,
+  iss,
+  shownPass,
+  onShowPass,
+  onPick,
+  onToggleGroup,
+  onToggleNotify,
+}: Props) {
   const version = useStoreVersion();
   const now = useNow(1000);
   const [open, setOpen] = useState(false);
@@ -78,6 +101,7 @@ export function Console({ ramp, selected, hidden, inView, compact, notify, onPic
   else if (status.error) state = "offline";
   const stateLabel = { connecting: "Connecting", live: "Live", delayed: "Delayed", offline: "No signal" }[state];
 
+  const feed = status.source === CREDITS.positionsFallback.label ? CREDITS.positionsFallback : CREDITS.positions;
   const showBody = !compact || open;
   // On a phone the list sits on top of the map; picking a row should reveal what you picked.
   const pick = (hex: string) => {
@@ -220,6 +244,18 @@ export function Console({ ramp, selected, hidden, inView, compact, notify, onPic
             </div>
           </section>
 
+          {contrails && <ContrailOutlook data={contrails} />}
+          {iss && (
+            <IssPasses
+              iss={iss}
+              shown={shownPass}
+              onShow={(pass) => {
+                setOpen(false);
+                onShowPass(pass);
+              }}
+            />
+          )}
+
           <section aria-labelledby="show-title">
             <h2 className="section-title" id="show-title">
               Show
@@ -264,8 +300,8 @@ export function Console({ ramp, selected, hidden, inView, compact, notify, onPic
             </p>
             <p>
               Positions from{" "}
-              <a href={CREDITS.positions.href} target="_blank" rel="noopener noreferrer">
-                {CREDITS.positions.label}
+              <a href={feed.href} target="_blank" rel="noopener noreferrer">
+                {feed.label}
               </a>
               , a volunteer receiver network. Routes from{" "}
               <a href={CREDITS.routes.href} target="_blank" rel="noopener noreferrer">
@@ -274,6 +310,14 @@ export function Console({ ramp, selected, hidden, inView, compact, notify, onPic
               . Airports from{" "}
               <a href={CREDITS.airports.href} target="_blank" rel="noopener noreferrer">
                 {CREDITS.airports.label}
+              </a>
+              .{" "}
+              <a href={CREDITS.weather.href} target="_blank" rel="noopener noreferrer">
+                Weather data by Open-Meteo.com
+              </a>
+              . Orbit from{" "}
+              <a href={CREDITS.orbits.href} target="_blank" rel="noopener noreferrer">
+                {CREDITS.orbits.label}
               </a>
               .
             </p>

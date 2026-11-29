@@ -6,6 +6,8 @@ export const HOME = {
   short: "Venice",
   lat: 27.045,
   lon: -82.4,
+  /** Forecast hours and pass times are shown on this clock, wherever the viewer is. */
+  tz: "America/New_York",
 } as const;
 
 /** The feed answers "aircraft within N nautical miles of a point", capped at 250. */
@@ -43,7 +45,10 @@ export const WATCH = {
 
 export const CREDITS = {
   positions: { label: "adsb.fi", href: "https://adsb.fi/" },
+  /** Shown instead while the fallback feed is answering. */
+  positionsFallback: { label: "adsb.lol", href: "https://adsb.lol/" },
   routes: { label: "adsbdb", href: "https://www.adsbdb.com/" },
-  tiles: { label: "OpenFreeMap", href: "https://openfreemap.org/" },
   airports: { label: "OurAirports", href: "https://ourairports.com/" },
+  weather: { label: "Open-Meteo", href: "https://open-meteo.com/" },
+  orbits: { label: "CelesTrak", href: "https://celestrak.org/" },
 } as const;

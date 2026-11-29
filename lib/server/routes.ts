@@ -1,4 +1,5 @@
 import type { Airport, FlightRoute } from "@/lib/types";
+import { USER_AGENT } from "@/lib/server/cached";
 
 /**
  * Callsign → scheduled route, from adsbdb.com.
@@ -6,7 +7,6 @@ import type { Airport, FlightRoute } from "@/lib/types";
  * so this is a handful of requests an hour.
  */
 
-const USER_AGENT = "overhead-flight-tracker/0.1 (personal, non-commercial)";
 const HIT_TTL_MS = 6 * 3600_000;
 const MISS_TTL_MS = 3600_000;
 const MAX_ENTRIES = 5000;
@@ -15,7 +15,28 @@ type Entry = { at: number; route: FlightRoute | null };
 const g = globalThis as typeof globalThis & { __overheadRoutes?: Map<string, Entry> };
 const cache = (g.__overheadRoutes ??= new Map<string, Entry>());
 
-export const CALLSIGN_RE = /^[A-Z0-9]{3,8}$/;
+/**
+ * adsbdb is a volunteer service. Lookups go out one at a time with a gap between them,
+ * and when the line is long new ones are turned away. The route handler only asks for
+ * callsigns it can see on the air, so nobody can use this server to lean on theirs.
+ */
+const GAP_MS = 400;
+const MAX_WAITING = 8;
+let line: Promise<unknown> = Promise.resolve();
+let waiting = 0;
+
+export class Busy extends Error {}
+
+function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  if (waiting >= MAX_WAITING) return Promise.reject(new Busy("Route lookups are busy"));
+  waiting++;
+  const mine = line.then(fn).finally(() => waiting--);
+  line = mine.then(
+    () => new Promise((r) => setTimeout(r, GAP_MS)),
+    () => new Promise((r) => setTimeout(r, GAP_MS)),
+  );
+  return mine;
+}
 
 type Raw = Record<string, unknown>;
 
@@ -36,6 +57,13 @@ function airport(raw: unknown): Airport | null {
 }
 
 export async function lookupRoute(callsign: string): Promise<FlightRoute | null> {
+  const hit = cache.get(callsign);
+  if (hit && Date.now() - hit.at < (hit.route ? HIT_TTL_MS : MISS_TTL_MS)) return hit.route;
+  return inTurn(() => fetchRoute(callsign));
+}
+
+async function fetchRoute(callsign: string): Promise<FlightRoute | null> {
+  // Someone ahead in the line may have asked for the same flight.
   const hit = cache.get(callsign);
   if (hit && Date.now() - hit.at < (hit.route ? HIT_TTL_MS : MISS_TTL_MS)) return hit.route;
 

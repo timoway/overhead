@@ -106,6 +106,20 @@ a:hover {
   height: 100%;
 }
 
+/* The canvas fills the window, so a ring outside it would be cut off. */
+.maplibregl-canvas:focus-visible {
+  outline-offset: -3px;
+}
+
+.map-fail {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  max-width: 24ch;
+  color: var(--color-muted);
+  text-align: center;
+}
+
 .map-tip {
   position: absolute;
   top: 0;
@@ -473,6 +487,103 @@ a:hover {
   max-width: 30ch;
 }
 
+/* Sky: the contrail outlook and the space station. */
+
+.outlook {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.outlook > div {
+  display: grid;
+  grid-template-columns: 4.75rem minmax(0, 1fr);
+  align-items: baseline;
+}
+
+.outlook dt {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.outlook dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-sm);
+}
+
+.outlook dd span {
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+}
+
+.band {
+  font-weight: 500;
+}
+
+.band-unlikely {
+  color: var(--color-muted);
+}
+
+/* One bar an hour. Height and brightness both carry the chance, so it reads without colour. */
+.strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 22px;
+  margin: var(--space-md) 0 var(--space-2xs);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.strip li {
+  flex: 1;
+  background: var(--color-rule);
+}
+
+.strip .band-possible {
+  background: var(--color-muted);
+}
+
+.strip .band-likely {
+  background: var(--color-ink);
+}
+
+.strip-midnight {
+  border-left: var(--rule-hair) solid var(--color-paper);
+}
+
+.strip-days {
+  position: relative;
+  height: 1rem;
+  margin-bottom: var(--space-sm);
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+}
+
+.strip-days li + li {
+  position: absolute;
+  top: 0;
+}
+
+.sky-note {
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+}
+
+.pass-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.pass-sky {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+.pass-sky-visible {
+  color: var(--color-accent-2);
+}
+
 /* Filter chips: a filled aqua marker when on, a hollow one when off. */
 
 .chips {
@@ -728,6 +839,7 @@ a:hover {
 
 .banner-text {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   min-width: 0;
 }
@@ -738,6 +850,8 @@ a:hover {
   letter-spacing: 0.14em;
   text-transform: uppercase;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .banner-title span {
@@ -1257,7 +1371,12 @@ a:hover {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
+  /* The map credit must stay in view, so it rides above the sheet; the scale bar can go. */
   .has-detail .maplibregl-ctrl-bottom-right {
+    bottom: 46dvh;
+  }
+
+  .has-detail .maplibregl-ctrl-scale {
     display: none;
   }
 }

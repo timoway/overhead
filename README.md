@@ -1,12 +1,61 @@
 # Overhead
 
-A live chart of the aircraft over the US Southeast, centred on Venice, Florida.
+A live tactical display of the sky over the US Southeast, centred on Venice, Florida.
 
-Open it and you see every aircraft the volunteer receiver network can hear: where it is, how high, which way it is pointed. Pick one and you get its track, its scheduled route when there is one, and the numbers a pilot would read off the panel.
+**[overhead-pied.vercel.app](https://overhead-pied.vercel.app)**
 
-This is a personal, non-commercial project. The data licences below do not allow anything else.
+![Overhead: aircraft over Florida coloured by altitude, with the console on the left](docs/overhead.png)
+
+The aircraft a volunteer receiver network can hear, coloured by altitude and moving in real time. Pick one for its track, its route and the numbers a pilot reads off the panel. On top of that it answers three questions I kept asking:
+
+- **Is that the mosquito control helicopter?** A watch list, and an alert when one takes off near Sarasota.
+- **Will today's contrails last?** A forecast of persistent contrails from a 51-member weather ensemble.
+- **When is the space station next overhead?** Its ground track on the map and whether you can see it.
+
+No accounts, no API keys, no database, no tracking. It is a personal, non-commercial project; the data licences below allow nothing else.
+
+## What is interesting in here
+
+**It protects the services it depends on.** The position feed is run by volunteers and allows one request a second. Browsers never call it. They ask this app, which sends every upstream call through one queue with a 1.1 second gap, caches each answer for 6 seconds, shares one call between simultaneous viewers and lets the CDN absorb the rest. If the feed fails twice, the server backs off for 30 seconds and up, and bridges the gap from a second source under a budget of 400 requests a day, labelled "Delayed" on screen. A route is looked up only for a callsign the server can see on the air, one lookup at a time, so a visitor cannot make this server send arbitrary requests to someone else's. These limits hold per server instance; the host may run more than one. [`lib/server/feed.ts`](lib/server/feed.ts), [`lib/server/routes.ts`](lib/server/routes.ts)
+
+**Aircraft move between updates.** Positions arrive every few seconds; the map draws several times a second by projecting each aircraft along its last track and speed for at most 25 seconds. The browser and the feed disagree about what time it is, so the offset is the smallest difference seen in the last minute: a cached answer can only make it look larger. [`lib/store.ts`](lib/store.ts)
+
+**One alert per flight, on a signal that drops out.** A spraying helicopter at 200 feet disappears from every receiver for minutes at a time, so a flight is defined by silence: an aircraft is on a new flight when it has not been seen airborne in the area for 20 minutes, or has since sat on the ground for two. "Took off" is claimed only when it was seen on the ground first, or first seen low and climbing; otherwise the alert says "in the air". A gap in coverage longer than 20 minutes will alert twice for one flight. The memory survives a reload, and a background window with alerts on keeps one slow poll going. [`lib/flights.ts`](lib/flights.ts), [`tests/flights.test.ts`](tests/flights.test.ts)
+
+**A contrail forecast that says how sure it is.** A contrail forms when the exhaust mixes through liquid saturation (the Schmidt-Appleman criterion) and lasts when the air is supersaturated over ice. Both tests run on temperature and humidity at three cruise levels for each of the 51 members of the ECMWF ensemble; the share of members that find a lasting contrail at any level is the chance. The model is pinned on purpose: the provider's default blend switches to models that report humidity over liquid water, which reads 30 to 40 points lower at these temperatures and would almost never show a contrail day. A [2025 study of ECMWF forecasts](https://acp.copernicus.org/articles/25/18051/2025/) found that a 97 % humidity threshold catches about 60 % of real cases with about 55 % precision, so the screen says "read this like a chance of rain". [`lib/contrails.ts`](lib/contrails.ts), [`tests/contrails.test.ts`](tests/contrails.test.ts)
+
+**The space station is worked out, not looked up.** The server fetches the station's orbital elements a few times a day. The browser propagates them with SGP4 to find every pass over home for five days, the ground track of each, and whether it is visible: for at least 30 seconds of the pass the sky must be past civil twilight and the station still in sunlight. On 2026-11-28 the computed position was within 0.03 degrees of an independent tracker ([wheretheiss.at](https://wheretheiss.at/)). [`lib/iss.ts`](lib/iss.ts), [`lib/sun.ts`](lib/sun.ts)
+
+**Routes are drawn only when they are believable.** A route is a callsign looked up in a schedule database. Flight numbers get reused and flights divert, so the line is drawn only while the aircraft is near the path and not pointed away from the destination, re-checked on every update. Otherwise the panel says so and draws nothing.
+
+**The design has rules.** One dark theme. Pink means "look here": alerts, home, the line to the destination. Aqua means "this is working": live, focus, switched on. Selection is white brackets, so it never competes with the altitude colours, which run gold to aqua like the sky at dusk. Every colour is an OKLCH token in [`tokens.css`](tokens.css); the map style, the aircraft icons and the charts are all generated from those tokens at runtime. Body text passes WCAG AA. Aircraft, search and every control work from the keyboard (airport cards need a pointer), and the layout is tested from 320 px up.
+
+## How it fits together
+
+```
+browser                              this app (Next.js on Vercel)              outside
+───────                              ────────────────────────────              ───────
+poller ── /api/cells/[id] ─────────▶ queue · cache · fallback ───────────────▶ adsb.fi, adsb.lol
+store (dead reckoning, trails)       /api/route/[callsign] ── one at a time ─▶ adsbdb
+MapLibre draw loop                   /api/trail/[hex]   (memory only)
+alerts (one per flight)              /api/contrails ── physics × 51 members ─▶ Open-Meteo (ECMWF)
+SGP4 passes ◀── /api/iss ─────────── orbital elements, cached 6 h ───────────▶ CelesTrak
+```
+
+```
+app/api/            five small routes; each validates its input and sets its own cache headers
+components/         Tracker (state), MapView (MapLibre), Console, DetailPanel, Sky, Alerts, Search
+lib/                config, geometry, altitude ramp, icons, map style, store, poller, alerts and
+                    the flight rule, contrail physics, space station passes, the watch list
+lib/server/         the only server code that calls outside services
+                    (the browser itself loads only map tiles and glyphs, from OpenFreeMap)
+tests/              the contrail physics, the flight rule, the sun and the geometry
+tokens.css          every colour and face, and the type and spacing scale
+```
 
 ## Run it
+
+Node 22.18 or newer.
 
 ```bash
 npm install
@@ -22,88 +71,39 @@ Then open http://localhost:4317.
 | --- | --- |
 | `npm run dev` | Development server on port 4317 |
 | `npm run build` then `npm start` | Production build, same port |
-| `npm run typecheck` | TypeScript, no emit |
+| `npm test` | Unit tests: contrail physics, the flight rule, sun geometry, distances |
+| `npm run typecheck` | TypeScript, strict, no emit |
 | `npm run airports` | Rebuild `public/data/airports.geojson` from OurAirports |
+| `npm run watchlist` | Rebuild `lib/watchFleet.ts` from the open aircraft database |
 
-No accounts, keys or environment variables are needed.
-
-## Live copy
-
-https://overhead-pied.vercel.app (Vercel project `overhead`, team `timoways-projects`). adsb.fi answers from Vercel's network; checked Saturday 2026-11-28.
-
-The project is not connected to GitHub, so a push does not deploy. To publish the current folder:
-
-```bash
-vercel deploy --prod --yes --scope timoways-projects
-```
-
-## What you can do
-
-- **Watch.** Aircraft are coloured by altitude and move between updates, using their last reported speed and track.
-- **Pick an aircraft.** Click one on the map, in the "Nearest to Venice" list, or search by callsign, tail number or type (press `/`).
-- **See where it has been.** The solid line is the track actually observed, coloured by altitude.
-- **See where it is going.** Airline flights get their scheduled origin and destination: a dotted line back to the origin, a dashed line on to the destination, and distance flown and to go.
-- **Follow it.** "Follow" keeps the map on the aircraft. Drag the map to stop.
-- **Share it.** The address bar always holds the current view and selection. "Copy link" copies it.
-- **Filter.** Airliners, private, helicopters, military, on the ground.
-- **Day and night.** The button with the moon switches the chart. Your choice is remembered.
+To make it about somewhere else, start in `lib/config.ts`: the home point and its time zone, the six feed circles, the range rings, the pan limits and the alert area. Then rebuild the airports for your region, and edit the district list in `scripts/build-watchlist.mjs` if you want a watch list of your own.
 
 ## Where the data comes from
 
 | What | Source | Terms that matter |
 | --- | --- | --- |
-| Aircraft positions | [adsb.fi](https://adsb.fi/) open data API | Personal, non-commercial use. Credit and a link are required. One request per second. |
-| Fallback positions | [adsb.lol](https://adsb.lol/) | Used only when adsb.fi fails. A few hundred requests a day. |
+| Aircraft positions | [adsb.fi](https://adsb.fi/) open data API | Personal, non-commercial use. Credit and a link. One request per second. |
+| Fallback positions | [adsb.lol](https://adsb.lol/) | Used only when adsb.fi fails, under a budget of 400 requests a day per server instance. |
 | Scheduled routes | [adsbdb](https://www.adsbdb.com/) | Looked up only for the aircraft you select. |
-| Base map | [OpenFreeMap](https://openfreemap.org/) vector tiles, OpenMapTiles schema, © OpenStreetMap contributors | Attribution shown on the map. |
-| Airports | [OurAirports](https://ourairports.com/) | Public domain. Baked into the repo by `npm run airports`. |
+| Upper-air forecast | [Open-Meteo](https://open-meteo.com/) ensemble API, ECMWF IFS | Non-commercial use, CC BY 4.0. One request every three hours per server instance. |
+| Space station orbit | [CelesTrak](https://celestrak.org/) | One request every six hours per server instance; a failure is not retried for ten minutes. |
+| Base map | [OpenFreeMap](https://openfreemap.org/) vector tiles, © OpenMapTiles, © OpenStreetMap contributors | Attribution on the map. |
+| Airports | [OurAirports](https://ourairports.com/) | Public domain. Baked into the repo. |
+| Watch list owners | FAA registry, by way of [tar1090-db](https://github.com/wiedehopf/tar1090-db) | Public record. Baked into the repo. |
 
-Positions come from hobbyists with antennas. Coverage is good over land and thin over open water, and an aircraft that descends below the horizon of every receiver simply disappears.
+The contrail tests follow Schumann (1996) and Ponater et al. (2002), with saturation pressures from Murphy and Koop (2005). The formulas and constants are the ones [pycontrails](https://github.com/contrailcirrus/pycontrails) uses; the unit tests hold the code to formation thresholds computed independently.
 
-## How it stays inside the rate limit
-
-The feed answers one question: "which aircraft are within 250 NM of this point?" Six overlapping circles cover the Southeast (`lib/config.ts`).
-
-- The browser asks this app, never the feed. It asks only for the circles that touch the visible map, plus the home circle and the circle holding the selected aircraft, in rotation.
-- The server (`lib/server/feed.ts`) puts every upstream call through one queue with a 1.1 second gap, caches each circle for 6 seconds, and shares one upstream call between simultaneous requests.
-- Responses carry `s-maxage`, so a CDN in front absorbs extra viewers.
-
-What that costs the feed, per server:
-
-| Situation | Upstream requests |
-| --- | --- |
-| One viewer, default view (four circles) | One every 2 seconds |
-| The same tab, no input for three minutes | One every 6 seconds |
-| Tab hidden or laptop asleep | None |
-| Many viewers | Never more than one every 1.1 seconds, in practice about one every 1.5 |
-
-If adsb.fi fails twice in a row, the server leaves it alone for 30 seconds, then longer, and bridges the gap with adsb.lol. The bridge is capped at 400 requests a day and its answers are held for 30 seconds, so the page says "Delayed" rather than "Live" while it lasts.
-
-## Routes are a best guess
-
-A route is a lookup of the callsign in a schedule database. Flight numbers get reused, aircraft fly several legs a day, and flights divert. Overhead draws the route only when the aircraft is near the line between the two airports and not pointed away from the destination, and it re-checks on every update. Otherwise it says so and draws nothing. Private flights have no published route; you get the observed track only.
-
-## Make it about somewhere else
-
-Everything local is in `lib/config.ts`: the home point, the six circles, the range rings and the pan limits. Change those and run `npm run airports` if you move outside the Southeast (the bounding box is at the top of `scripts/build-airports.mjs`).
-
-## Layout
-
-```
-app/                 page shell, styles, three API routes
-  api/cells/[id]     aircraft in one circle
-  api/route/[cs]     scheduled route for a callsign
-  api/trail/[hex]    recent track the server has seen
-components/          Tracker (state), MapView (MapLibre), Console, DetailPanel, Search
-lib/                 config, geometry, altitude ramp, icons, map style, browser store, poller
-lib/server/          the only code that talks to outside services
-tokens.css           every colour, size and face, for both charts
-```
+Positions come from hobbyists with antennas. Coverage is good over land and thin over open water, and an aircraft below the horizon of every receiver simply disappears.
 
 ## Known limits
 
-- **Track history is short.** The browser and the server each remember about 45 minutes of what they have seen while someone is watching. A track survives a gap in coverage. Nothing is written to disk.
-- **Airports are pointer-only.** Aircraft can be reached by keyboard through search and the nearest list; airport details need a click or tap.
-- **No schedules.** There are no gates, delays or arrival boards. That data is commercial.
-- **Hosting keeps little memory.** On Vercel the server-side track memory is per instance and is lost when an instance is recycled. The browser's own track is unaffected.
-- **Some aircraft are not shown by anyone.** Operators can ask to be hidden, and the feed already filters some.
+- **Track history is what someone watched.** The browser and each server instance keep about 45 minutes per aircraft, in memory. Nothing is written to disk. A track survives a gap in coverage, but it starts when a viewer opens the app.
+- **Alerts need the app open.** A desktop browser window in the background still checks once a minute. There is no push to a closed app, and phone browsers that only allow notifications from a service worker show alerts inside the app only.
+- **The watch list is what the registry says.** It finds aircraft registered to a mosquito control district. A county that flies under another name, or hires a contractor, is not on it.
+- **The contrail forecast is one point.** It reads the air over home, not along each flight path, and it cannot tell new contrail cirrus from natural cirrus that is already there.
+- **Routes are a best guess**, and private flights do not publish one.
+- **Not every aircraft is here.** One that does not broadcast its position, or is out of range of every receiver, does not appear.
+- **Times are Venice time**, labelled with the zone, wherever you are.
+- **No schedules.** Gates, delays and arrival boards are commercial data.
+
+Built with [Claude Code](https://claude.com/claude-code).

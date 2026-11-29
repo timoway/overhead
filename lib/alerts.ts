@@ -1,22 +1,20 @@
 import { labelOf } from "@/lib/classify";
 import { WATCH } from "@/lib/config";
+import { QUIET_MS, blank, sight, type Memory } from "@/lib/flights";
 import { fmtDistance, titleCase } from "@/lib/format";
 import { bearing, compassPoint, distanceNm } from "@/lib/geo";
 import { store } from "@/lib/store";
 import { watchOwner } from "@/lib/watch";
 
 /**
- * Raises one alert per flight when a watched aircraft is airborne inside the watch area.
- *
- * "Per flight" is the hard part. Low-flying helicopters drop in and out of receiver coverage,
- * so an aircraft only counts as a new flight after it has not been seen airborne in the area
- * for QUIET_MS. That memory is kept across reloads, so opening the app twice does not alert twice.
+ * Watches the store for watched aircraft in the alert area and raises the alerts
+ * lib/flights.ts calls for. The memory of who was last seen airborne is kept across
+ * reloads, so opening the app twice does not alert twice.
  */
 
 export type WatchAlert = {
   id: string;
   hex: string;
-  /** "takeoff" only when we saw it on the ground first, or caught it low and climbing. */
   kind: "takeoff" | "airborne";
   label: string;
   owner: string;
@@ -28,15 +26,12 @@ export type WatchAlert = {
   at: number;
 };
 
-const QUIET_MS = 20 * 60_000;
-const GROUND_MEMORY_MS = 10 * 60_000;
 /** Ignore records the store is only still holding on to. */
 const FRESH_S = 90;
 const SAVE_EVERY_MS = 30_000;
 const KEY = "overhead-watch-seen";
 
-type Seen = { air: number; ground: number };
-const seen = new Map<string, Seen>();
+const seen = new Map<string, Memory>();
 let loaded = false;
 let lastSave = 0;
 
@@ -45,7 +40,7 @@ function load() {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, unknown>;
     for (const [hex, air] of Object.entries(raw)) {
-      if (typeof air === "number") seen.set(hex, { air, ground: 0 });
+      if (typeof air === "number") seen.set(hex, { ...blank(), air });
     }
   } catch {
     /* first visit, or private mode */
@@ -55,8 +50,8 @@ function load() {
 function save(now: number) {
   lastSave = now;
   const out: Record<string, number> = {};
-  for (const [hex, s] of seen) {
-    if (now - s.air < QUIET_MS) out[hex] = s.air;
+  for (const [hex, m] of seen) {
+    if (now - m.air < QUIET_MS) out[hex] = m.air;
   }
   try {
     localStorage.setItem(KEY, JSON.stringify(out));
@@ -73,33 +68,25 @@ export function scanWatch(now = Date.now()): WatchAlert[] {
   for (const a of store.all().values()) {
     const owner = watchOwner(a);
     if (!owner || store.age(a) > FRESH_S) continue;
-    let s = seen.get(a.hex);
-    if (!s) {
-      s = { air: 0, ground: 0 };
-      seen.set(a.hex, s);
-    }
-    if (a.gnd) {
-      s.ground = now;
-      continue;
+    let m = seen.get(a.hex);
+    if (!m) {
+      m = blank();
+      seen.set(a.hex, m);
     }
     const nm = distanceNm(area.lat, area.lon, a.lat, a.lon);
-    if (nm > area.radiusNm) continue;
-    if (now - s.air > QUIET_MS) {
-      const fromGround = now - s.ground < GROUND_MEMORY_MS;
-      const lowAndClimbing = a.alt !== null && a.alt < 600 && (a.vr ?? 0) > 100;
-      due.push({
-        id: `${a.hex}-${now}`,
-        hex: a.hex,
-        kind: fromGround || lowAndClimbing ? "takeoff" : "airborne",
-        label: labelOf(a),
-        owner,
-        desc: a.desc ?? a.type,
-        nm,
-        brg: bearing(area.lat, area.lon, a.lat, a.lon),
-        at: now,
-      });
-    }
-    s.air = now;
+    const kind = sight(m, { onGround: a.gnd, inArea: nm <= area.radiusNm, altFt: a.alt, climbFpm: a.vr ?? 0 }, now);
+    if (!kind) continue;
+    due.push({
+      id: `${a.hex}-${now}`,
+      hex: a.hex,
+      kind,
+      label: labelOf(a),
+      owner,
+      desc: a.desc ?? a.type,
+      nm,
+      brg: bearing(area.lat, area.lon, a.lat, a.lon),
+      at: now,
+    });
   }
   if (due.length || now - lastSave > SAVE_EVERY_MS) save(now);
   return due;
@@ -115,17 +102,25 @@ export function alertPlace(al: WatchAlert): string {
   return `${fmtDistance(al.nm)} ${compassPoint(al.brg)} of ${WATCH.area.code}`;
 }
 
-/** The operating system's own notification, for when the app is not the window in front. */
-export function systemNotify(al: WatchAlert, onOpen: () => void) {
+/**
+ * The operating system's own notification, for when the app is not the window in front.
+ * False when the browser refuses: some phone browsers only allow these from a service worker.
+ */
+export function systemNotify(title: string, body: string, tag: string, onOpen?: () => void): boolean {
   try {
-    const body = [al.label, al.desc && titleCase(al.desc), al.owner, alertPlace(al)].filter(Boolean).join(" · ");
-    const n = new Notification(alertTitle(al), { body, tag: `overhead-${al.hex}`, icon: "/icons/icon-192.png" });
+    const n = new Notification(title, { body, tag: `overhead-${tag}`, icon: "/icons/icon-192.png" });
     n.onclick = () => {
       window.focus();
-      onOpen();
+      onOpen?.();
       n.close();
     };
+    return true;
   } catch {
-    /* Some phone browsers only allow this from a service worker. The alert inside the app still shows. */
+    return false;
   }
+}
+
+/** The one-line description of an alert, as the system notification shows it. */
+export function alertBody(al: WatchAlert): string {
+  return [al.label, al.desc && titleCase(al.desc), al.owner, alertPlace(al)].filter(Boolean).join(" · ");
 }

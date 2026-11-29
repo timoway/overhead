@@ -18,13 +18,13 @@ const named = (op: string | undefined): op is string =>
 
 /** Cheap enough to call for every aircraft on every frame. */
 export function isWatched(a: Aircraft): boolean {
-  return a.hex in WATCH_FLEET || a.hex in EXTRA || named(a.op);
+  return Object.hasOwn(WATCH_FLEET, a.hex) || Object.hasOwn(EXTRA, a.hex) || named(a.op);
 }
 
 /** Who flies it, e.g. "Manatee County Mosquito Control"; null when the aircraft is not on the list. */
 export function watchOwner(a: Aircraft): string | null {
-  const known = EXTRA[a.hex] ?? WATCH_FLEET[a.hex];
-  if (known) return known;
+  if (Object.hasOwn(EXTRA, a.hex)) return EXTRA[a.hex] as string;
+  if (Object.hasOwn(WATCH_FLEET, a.hex)) return WATCH_FLEET[a.hex] as string;
   if (!named(a.op)) return null;
   // "LEE COUNTY MOSQUITO CONTROL DISTRICT, 15191 HOMESTEAD RD" → "Lee County Mosquito Control"
   return titleCase(a.op.replace(/,.*$/, "").replace(/\s+DISTRICT\b.*$/, "").trim());

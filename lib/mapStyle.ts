@@ -384,6 +384,43 @@ export function buildStyle(c: Palette): StyleSpecification {
     ...airport("airport-medium", 2, 6.8, 2.8, 10.5),
     ...airport("airport-large", 3, 4, 3.6, 11.5),
 
+    // The space station: the ground track of one pass, dotted, with a time at its highest point.
+    {
+      id: "iss-track",
+      type: "line",
+      source: "iss",
+      filter: ["==", ["geometry-type"], "LineString"],
+      paint: { "line-color": c["--map-label"], "line-width": 1.2, "line-dasharray": [1, 3] },
+    },
+    {
+      id: "iss-now",
+      type: "circle",
+      source: "iss",
+      filter: ["==", ["get", "now"], 1],
+      paint: {
+        "circle-radius": 4.5,
+        "circle-color": c["--map-label"],
+        "circle-stroke-color": c["--map-halo"],
+        "circle-stroke-width": 2,
+      },
+    },
+    {
+      id: "iss-label",
+      type: "symbol",
+      source: "iss",
+      filter: ["==", ["geometry-type"], "Point"],
+      layout: {
+        "text-field": ["get", "label"],
+        "text-font": REGULAR,
+        "text-size": 10.5,
+        "text-letter-spacing": 0.08,
+        "text-anchor": "left",
+        "text-offset": [0.9, 0],
+        "text-allow-overlap": true,
+      },
+      paint: { "text-color": c["--map-label"], "text-halo-color": c["--map-halo"], "text-halo-width": 1.6 },
+    },
+
     // The selected flight.
     {
       id: "route-behind",
@@ -509,6 +546,7 @@ export function buildStyle(c: Palette): StyleSpecification {
       graticule: { type: "geojson", data: graticule() },
       rings: { type: "geojson", data: rings() },
       airports: { type: "geojson", data: "/data/airports.geojson" },
+      iss: { type: "geojson", data: EMPTY },
       route: { type: "geojson", data: EMPTY },
       aircraft: { type: "geojson", data: EMPTY },
     },

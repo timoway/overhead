@@ -1,4 +1,4 @@
-import { CELLS, CELL_RADIUS_NM, HOME, WATCH, type Cell } from "@/lib/config";
+import { CELLS, CELL_RADIUS_NM, WATCH, type Cell } from "@/lib/config";
 import { distanceNm } from "@/lib/geo";
 import { store } from "@/lib/store";
 import type { CellPayload } from "@/lib/types";
@@ -8,6 +8,20 @@ export type Box = { west: number; south: number; east: number; north: number };
 const HOME_CELL = CELLS[0] as Cell;
 
 export type Point = { lat: number; lon: number };
+
+/** The cell whose centre is nearest a point, if the point is inside any cell at all. */
+export function cellOf(p: Point): Cell | null {
+  let best: Cell | null = null;
+  let bestNm = CELL_RADIUS_NM;
+  for (const c of CELLS) {
+    const nm = distanceNm(c.lat, c.lon, p.lat, p.lon);
+    if (nm <= bestNm) {
+      best = c;
+      bestNm = nm;
+    }
+  }
+  return best;
+}
 
 /**
  * Cells whose circle touches the visible map, plus the home cell (so "nearest to home" always
@@ -22,18 +36,8 @@ export function cellsFor(box: Box | null, focus: Point | null = null): Cell[] {
       if (distanceNm(c.lat, c.lon, lat, lon) <= CELL_RADIUS_NM) wanted.add(c.id);
     }
   }
-  if (focus) {
-    let best: Cell | null = null;
-    let bestNm = CELL_RADIUS_NM;
-    for (const c of CELLS) {
-      const nm = distanceNm(c.lat, c.lon, focus.lat, focus.lon);
-      if (nm <= bestNm) {
-        best = c;
-        bestNm = nm;
-      }
-    }
-    if (best) wanted.add(best.id);
-  }
+  const focused = focus && cellOf(focus);
+  if (focused) wanted.add(focused.id);
   const cells = CELLS.filter((c) => wanted.has(c.id));
   if (!box) return cells;
   // Start each cycle nearest the middle of the screen.
@@ -45,13 +49,7 @@ export function cellsFor(box: Box | null, focus: Point | null = null): Cell[] {
 }
 
 /** The one cell a hidden tab keeps polling for alerts: the cell nearest the watch area. */
-const WATCH_CELL = CELLS.reduce(
-  (best, c) =>
-    distanceNm(c.lat, c.lon, WATCH.area.lat, WATCH.area.lon) < distanceNm(best.lat, best.lon, WATCH.area.lat, WATCH.area.lon)
-      ? c
-      : best,
-  HOME_CELL,
-);
+const WATCH_CELL = cellOf(WATCH.area) ?? HOME_CELL;
 
 /** Sleep, but wake at once when the tab is shown or hidden: the pace differs on each side. */
 const pause = (ms: number) =>
@@ -145,5 +143,3 @@ export function startPolling(
     for (const name of inputEvents) window.removeEventListener(name, onInput);
   };
 }
-
-export const HOME_POINT = HOME;

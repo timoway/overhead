@@ -38,6 +38,8 @@ for (const line of csv.split("\n")) {
   // hex;registration;type;flags;description;year;owner;
   const [hex, reg, type, , , , owner] = line.split(";");
   if (!hex || !owner || type === "DRON") continue;
+  // These three end up in a generated source file, so they must look like what they claim to be.
+  if (!/^[0-9a-f]{6}$/i.test(hex) || !/^[A-Z0-9-]{2,8}$/.test(reg ?? "") || !/^[A-Z0-9]{0,4}$/.test(type ?? "")) continue;
   const hit = DISTRICTS.find(([re]) => re.test(owner.toUpperCase()));
   if (hit) rows.push({ hex: hex.toLowerCase(), reg: reg ?? "", type: type ?? "", name: hit[1] });
 }

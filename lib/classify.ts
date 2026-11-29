@@ -60,9 +60,11 @@ export function labelOf(a: Aircraft): string {
  * Only airline-style callsigns (three letters, then a flight number) have a scheduled route.
  * A callsign that is just the tail number does not.
  */
+export const AIRLINE_CALLSIGN = /^[A-Z]{3}\d[A-Z0-9]{0,4}$/;
+
 export function routableCallsign(a: Aircraft): string | null {
   const cs = a.fl?.toUpperCase();
-  if (!cs || !/^[A-Z]{3}\d[A-Z0-9]{0,4}$/.test(cs)) return null;
+  if (!cs || !AIRLINE_CALLSIGN.test(cs)) return null;
   if (a.reg && cs === a.reg.replace(/-/g, "").toUpperCase()) return null;
   return cs;
 }

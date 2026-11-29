@@ -1,5 +1,6 @@
 import { CELLS, CELL_RADIUS_NM, type Cell } from "@/lib/config";
 import type { Aircraft, CellPayload, TrailPoint } from "@/lib/types";
+import { USER_AGENT } from "@/lib/server/cached";
 
 /**
  * The only code that talks to the position feeds.
@@ -11,7 +12,6 @@ import type { Aircraft, CellPayload, TrailPoint } from "@/lib/types";
  *   3. concurrent requests for the same cell share one upstream call.
  */
 
-const USER_AGENT = "overhead-flight-tracker/0.1 (personal, non-commercial)";
 const MIN_GAP_MS = 1100;
 const FRESH_MS = 6000;
 /** A payload from the fallback feed is kept much longer, because that feed has a small daily allowance. */
@@ -198,7 +198,8 @@ function normalize(cellId: string, source: string, raw: unknown): CellPayload {
     const lat = num(item.lat);
     const lon = num(item.lon);
     const hex = str(item.hex);
-    if (lat === undefined || lon === undefined || !hex) continue;
+    // Six hex digits, or the same with a tilde for aircraft that have no ICAO address of their own.
+    if (lat === undefined || lon === undefined || !hex || !/^~?[0-9a-f]{6}$/i.test(hex)) continue;
 
     const cat = str(item.category);
     // C-categories are service vehicles and fixed obstacles, not aircraft.

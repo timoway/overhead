@@ -2,10 +2,12 @@ import { findCell, getCell } from "@/lib/server/feed";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const cell = findCell(id);
   if (!cell) return Response.json({ error: "Unknown cell" }, { status: 404 });
+  // A query string would be a fresh CDN cache key for the same answer.
+  if (new URL(req.url).search) return Response.json({ error: "Bad request" }, { status: 400 });
 
   try {
     const payload = await getCell(cell);

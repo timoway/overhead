@@ -3,10 +3,11 @@
 import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, Map as MlMap, MapGeoJSONFeature } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { BANDS, bandOf, readRamp, toRgb, type Ramp } from "@/lib/altitude";
 import { groupOf, labelOf, shapeOf, type Group, type Shape } from "@/lib/classify";
 import { HOME, INITIAL_VIEW, REGION_BOUNDS } from "@/lib/config";
+import type { IssPass } from "@/lib/iss";
 import { isWatched } from "@/lib/watch";
 import { fmtAltShort, trendOf } from "@/lib/format";
 import { greatCircle } from "@/lib/geo";
@@ -28,6 +29,8 @@ export type MapHandle = {
   zoomOut: () => void;
   goHome: () => void;
   flyTo: (lon: number, lat: number, minZoom?: number) => void;
+  /** Pull back far enough to see a line that crosses the whole region. */
+  overview: (lon: number, lat: number) => void;
   fitRoute: () => void;
 };
 
@@ -37,6 +40,9 @@ type Props = {
   hidden: ReadonlySet<Group>;
   /** The selected flight's scheduled route, if it has one and it matches where the aircraft is. */
   route: FlightRoute | null;
+  /** The space station pass whose ground track is drawn, and the station itself while it is over the map. */
+  pass: IssPass | null;
+  station: [number, number] | null;
   /** Space taken by the docked panels, so "centre" means the centre of the visible map. */
   padding: { left: number; right: number; bottom: number };
   onSelect: (hex: string | null) => void;
@@ -50,6 +56,7 @@ const TRAIL_GAP_S = 300;
 
 const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
   const container = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
   const tip = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const live = useRef(props);
@@ -80,6 +87,8 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
         duration: 900,
       });
     },
+    overview: (lon, lat) =>
+      mapRef.current?.flyTo({ center: [lon, lat], zoom: 5.2, padding: paddingOf(live.current), duration: 900 }),
     fitRoute: () => {
       const map = mapRef.current;
       if (!map || !routeBounds.current) return;
@@ -101,24 +110,31 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
     if (bootHash.includes("map=") && !window.location.hash.includes("map=")) {
       window.history.replaceState(null, "", window.location.pathname + window.location.search + bootHash);
     }
-    const map = new maplibregl.Map({
-      container: container.current,
-      style: buildStyle(readPalette()),
-      center: INITIAL_VIEW.center,
-      zoom: INITIAL_VIEW.zoom,
-      minZoom: 4.2,
-      maxZoom: 13.5,
-      maxBounds: [
-        [w, s],
-        [e, n],
-      ],
-      attributionControl: false,
-      dragRotate: false,
-      pitchWithRotate: false,
-      touchPitch: false,
-      hash: "map",
-      fadeDuration: 120,
-    });
+    let map: MlMap;
+    try {
+      map = new maplibregl.Map({
+        container: container.current,
+        style: buildStyle(readPalette()),
+        center: INITIAL_VIEW.center,
+        zoom: INITIAL_VIEW.zoom,
+        minZoom: 4.2,
+        maxZoom: 13.5,
+        maxBounds: [
+          [w, s],
+          [e, n],
+        ],
+        attributionControl: false,
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+        hash: "map",
+        fadeDuration: 120,
+      });
+    } catch {
+      // No WebGL (an old browser, or graphics switched off). The lists still work; say why the map does not.
+      setFailed(true);
+      return;
+    }
     mapRef.current = map;
     // Opened without a saved view: put home in the middle of the part of the map the panels leave free.
     if (!window.location.hash.includes("map=")) {
@@ -416,6 +432,24 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
     };
   }, []);
 
+  /* The space station: the track of one pass, its highest point, and the station when it is here. */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const { pass, station } = props;
+    const features: GeoJSON.Feature[] = [];
+    if (pass) {
+      features.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: pass.track } });
+      const at = issClock.format(pass.peak);
+      features.push({ type: "Feature", properties: { label: `ISS ${at}` }, geometry: { type: "Point", coordinates: pass.peakAt } });
+    }
+    if (station) features.push({ type: "Feature", properties: { label: "ISS", now: 1 }, geometry: { type: "Point", coordinates: station } });
+    const apply = () => (map.getSource("iss") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features });
+    // The first pass can be worked out before the style has loaded.
+    if (map.getSource("iss")) apply();
+    else map.once("load", apply);
+  }, [props.pass, props.station]);
+
   /* Anything that changes what the route overlay should show. */
   useEffect(() => {
     forceRoute.current = true;
@@ -425,11 +459,14 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
     <div className="map-wrap">
       <div ref={container} className="map" role="application" aria-label={`Live aircraft map centred on ${HOME.name}`} />
       <div ref={tip} className="map-tip" hidden />
+      {failed && <p className="map-fail">This browser cannot draw the map: WebGL is switched off or not supported.</p>}
     </div>
   );
 });
 
 export default MapView;
+
+const issClock = new Intl.DateTimeFormat("en-US", { timeZone: HOME.tz, hour: "numeric", minute: "2-digit" });
 
 function paddingOf(p: Props) {
   return { top: 0, bottom: p.padding.bottom, left: p.padding.left, right: p.padding.right };

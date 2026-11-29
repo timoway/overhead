@@ -2,14 +2,16 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { scanWatch, systemNotify, type WatchAlert } from "@/lib/alerts";
+import { alertBody, alertTitle, scanWatch, systemNotify, type WatchAlert } from "@/lib/alerts";
 import { readRamp, type Ramp } from "@/lib/altitude";
 import { routableCallsign, type Group } from "@/lib/classify";
-import { HOME } from "@/lib/config";
+import { HOME, WATCH } from "@/lib/config";
 import { bearing, distanceNm } from "@/lib/geo";
 import { useMediaQuery } from "@/lib/hooks";
-import { startPolling, type Box } from "@/lib/poller";
+import { cellOf, startPolling, type Box } from "@/lib/poller";
 import { store } from "@/lib/store";
+import type { IssPass } from "@/lib/iss";
+import { useContrails, useIss } from "@/lib/useSky";
 import { useStoreVersion } from "@/lib/useStore";
 import type { Aircraft, FlightRoute, RoutePayload, TrailPayload } from "@/lib/types";
 import { Alerts } from "./Alerts";
@@ -56,6 +58,11 @@ export default function Tracker() {
   const [hidden, setHidden] = useState<ReadonlySet<Group>>(() => new Set());
   const [inView, setInView] = useState(0);
   const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; route: FlightRoute | null } | null>(null);
+  const contrails = useContrails();
+  const iss = useIss();
+  /** The pass whose ground track is drawn; the next one unless the viewer picked another. */
+  const [pickedPass, setPickedPass] = useState<number | null>(null);
+  const pass = iss?.passes.find((p) => p.start === pickedPass) ?? iss?.passes[0] ?? null;
   const [alerts, setAlerts] = useState<WatchAlert[]>([]);
   const [notify, setNotify] = useState<Notify>("off");
   const notifyOn = useRef(false);
@@ -104,8 +111,15 @@ export default function Tracker() {
     }
     // The browser only asks once; after a refusal this reads back "denied" without a prompt.
     const answer = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
-    remember(answer === "granted");
-    setNotify(answer === "granted" ? "on" : "blocked");
+    if (answer !== "granted") {
+      remember(false);
+      setNotify("blocked");
+      return;
+    }
+    // Say so with a real notification. If the browser refuses that, the switch must not claim to be on.
+    const works = systemNotify("Overhead alerts are on", `${WATCH.label} flights within ${WATCH.area.radiusNm} NM of ${WATCH.area.code}.`, "on");
+    remember(works);
+    setNotify(works ? "on" : "unsupported");
   };
 
   const select = useCallback((hex: string | null, fly = false) => {
@@ -148,7 +162,7 @@ export default function Tracker() {
         if (!due.length) return;
         setAlerts((prev) => [...due, ...prev].slice(0, MAX_ALERTS));
         if (!notifyOn.current) return;
-        for (const al of due) systemNotify(al, () => selectLatest.current(al.hex, true));
+        for (const al of due) systemNotify(alertTitle(al), alertBody(al), al.hex, () => selectLatest.current(al.hex, true));
       }),
     [],
   );
@@ -208,7 +222,9 @@ export default function Tracker() {
     }
     let cancelled = false;
     setLookup({ callsign, state: "loading", route: null });
-    fetch(`/api/route/${callsign}`)
+    // The server answers only for a callsign it can see in the cell we name.
+    const cell = focus.current && cellOf(focus.current);
+    fetch(`/api/route/${callsign}?cell=${cell?.id ?? ""}`)
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
         return (await r.json()) as RoutePayload;
@@ -269,6 +285,8 @@ export default function Tracker() {
         follow={follow}
         hidden={hidden}
         route={drawnRoute}
+        pass={pass}
+        station={iss?.now ?? null}
         padding={padding}
         onSelect={(hex) => select(hex)}
         onBounds={(b) => {
@@ -285,6 +303,14 @@ export default function Tracker() {
         inView={inView}
         compact={compact}
         notify={notify}
+        contrails={contrails}
+        iss={iss}
+        shownPass={pass?.start ?? null}
+        onShowPass={(p: IssPass) => {
+          setPickedPass(p.start);
+          setFollow(false);
+          map.current?.overview(p.peakAt[0], p.peakAt[1]);
+        }}
         onPick={(hex) => select(hex, true)}
         onToggleGroup={toggleGroup}
         onToggleNotify={toggleNotify}
