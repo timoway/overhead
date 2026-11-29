@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo } from "react";
 import { HOME } from "@/lib/config";
 import { LEVELS, bandOf, outlook, type Band, type ContrailPayload, type Outlook } from "@/lib/contrails";
@@ -122,7 +123,7 @@ export function ContrailOutlook({ data }: { data: ContrailPayload }) {
       <p className="sky-note">
         {traffic ? `${traffic.count} aircraft within ${TRAFFIC_NM} NM are cruising near ${traffic.levels} now. ` : ""}
         Next 48 hours over {HOME.short}, in {HOME.short} time ({zone(now)}). Humidity at cruise height is hard to forecast: read
-        this like a chance of rain.
+        this like a chance of rain. <Link href="/contrails">How this is worked out</Link>
       </p>
     </section>
   );

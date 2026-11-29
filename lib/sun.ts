@@ -24,3 +24,18 @@ export function inShadow(p: Vec, sun: Vec): boolean {
   if (along > 0) return false;
   return Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z - along * along) < EARTH_KM;
 }
+
+/**
+ * How high the Sun stands above the horizon, in degrees, for a place on the ground.
+ * Negative after sunset. Refraction is ignored, so sunrise and sunset are a few minutes out.
+ */
+export function sunElevation(at: number, lat: number, lon: number): number {
+  const s = sunDirection(at);
+  const n = at / 86_400_000 + 2440587.5 - 2451545.0;
+  // The Earth's rotation angle, then the Sun's hour angle at this longitude.
+  const gmst = 280.46061837 + 360.98564736629 * n;
+  const hour = (gmst + lon) * RAD - Math.atan2(s.y, s.x);
+  const dec = Math.asin(s.z);
+  const sinEl = Math.sin(lat * RAD) * Math.sin(dec) + Math.cos(lat * RAD) * Math.cos(dec) * Math.cos(hour);
+  return Math.asin(sinEl) / RAD;
+}

@@ -22,7 +22,7 @@ No accounts, no API keys, no database, no tracking. It is a personal, non-commer
 
 **One alert per flight, on a signal that drops out.** A spraying helicopter at 200 feet disappears from every receiver for minutes at a time, so a flight is defined by silence: an aircraft is on a new flight when it has not been seen airborne in the area for 20 minutes, or has since sat on the ground for two. "Took off" is claimed only when it was seen on the ground first, or first seen low and climbing; otherwise the alert says "in the air". A gap in coverage longer than 20 minutes will alert twice for one flight. The memory survives a reload, and a background window with alerts on keeps one slow poll going. [`lib/flights.ts`](lib/flights.ts), [`tests/flights.test.ts`](tests/flights.test.ts)
 
-**A contrail forecast that says how sure it is.** A contrail forms when the exhaust mixes through liquid saturation (the Schmidt-Appleman criterion) and lasts when the air is supersaturated over ice. Both tests run on temperature and humidity at three cruise levels for each of the 51 members of the ECMWF ensemble; the share of members that find a lasting contrail at any level is the chance. The model is pinned on purpose: the provider's default blend switches to models that report humidity over liquid water, which reads 30 to 40 points lower at these temperatures and would almost never show a contrail day. A [2025 study of ECMWF forecasts](https://acp.copernicus.org/articles/25/18051/2025/) found that a 97 % humidity threshold catches about 60 % of real cases with about 55 % precision, so the screen says "read this like a chance of rain". [`lib/contrails.ts`](lib/contrails.ts), [`tests/contrails.test.ts`](tests/contrails.test.ts)
+**A contrail forecast that says how sure it is.** A contrail forms when the exhaust mixes through liquid saturation (the Schmidt-Appleman criterion) and lasts when the air is supersaturated over ice. Both tests run on temperature and humidity at three cruise levels for each of the 51 members of the ECMWF ensemble; the share of members that find a lasting contrail at any level is the chance. The model is pinned on purpose: the provider's default blend switches to models that report humidity over liquid water, which reads 30 to 40 points lower at these temperatures and would almost never show a contrail day. A [2025 study of ECMWF forecasts](https://acp.copernicus.org/articles/25/18051/2025/) found that a 97 % humidity threshold catches about 60 % of real cases with about 55 % precision, so the screen says "read this like a chance of rain". The app explains the method in plain words, with a diagram drawn from the same functions, at [/contrails](https://overhead-pied.vercel.app/contrails). [`lib/contrails.ts`](lib/contrails.ts), [`tests/contrails.test.ts`](tests/contrails.test.ts)
 
 **The space station is worked out, not looked up.** The server fetches the station's orbital elements a few times a day. The browser propagates them with SGP4 to find every pass over home for five days, the ground track of each, and whether it is visible: for at least 30 seconds of the pass the sky must be past civil twilight and the station still in sunlight. On 2026-11-28 the computed position was within 0.03 degrees of an independent tracker ([wheretheiss.at](https://wheretheiss.at/)). [`lib/iss.ts`](lib/iss.ts), [`lib/sun.ts`](lib/sun.ts)
 
@@ -44,6 +44,7 @@ SGP4 passes ◀── /api/iss ─────────── orbital element
 
 ```
 app/api/            five small routes; each validates its input and sets its own cache headers
+app/contrails/      the page that explains the contrail outlook
 components/         Tracker (state), MapView (MapLibre), Console, DetailPanel, Sky, Alerts, Search
 lib/                config, geometry, altitude ramp, icons, map style, store, poller, alerts and
                     the flight rule, contrail physics, space station passes, the watch list
@@ -105,5 +106,9 @@ Positions come from hobbyists with antennas. Coverage is good over land and thin
 - **Not every aircraft is here.** One that does not broadcast its position, or is out of range of every receiver, does not appear.
 - **Times are Venice time**, labelled with the zone, wherever you are.
 - **No schedules.** Gates, delays and arrival boards are commercial data.
+
+## Licence
+
+The code is [MIT](LICENSE). The data is not mine to license: each source in the table above has its own terms, and several allow personal, non-commercial use only.
 
 Built with [Claude Code](https://claude.com/claude-code).

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inShadow, sunDirection } from "../lib/sun.ts";
+import { inShadow, sunDirection, sunElevation } from "../lib/sun.ts";
 
 const deg = (rad: number) => (rad * 180) / Math.PI;
 
@@ -26,4 +26,14 @@ test("a satellite is dark only inside the cylinder behind the Earth", () => {
   assert.equal(inShadow({ x: -6800, y: 0, z: 0 }, sun), true); // straight behind
   assert.equal(inShadow({ x: -1000, y: 6800, z: 0 }, sun), false); // behind, but clear of the limb
   assert.equal(inShadow({ x: -3000, y: 6000, z: 0 }, sun), true);
+});
+
+test("the Sun's height over Venice, Florida matches the almanac", () => {
+  const venice = [27.045, -82.4] as const;
+  // 28 November 2026: local noon is near 12:17 EST (17:17 UTC), when the Sun stands about 41.6° high.
+  assert.ok(Math.abs(sunElevation(Date.UTC(2026, 10, 28, 17, 17), ...venice) - 41.6) < 0.5);
+  // Sunset that day is about 5:35 PM EST (22:35 UTC): on the horizon, within the half degree refraction adds.
+  assert.ok(Math.abs(sunElevation(Date.UTC(2026, 10, 28, 22, 35), ...venice)) < 1);
+  // Two hours later it is night.
+  assert.ok(sunElevation(Date.UTC(2026, 10, 29, 0, 35), ...venice) < -20);
 });

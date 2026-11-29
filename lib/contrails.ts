@@ -44,18 +44,18 @@ const Q_FUEL = 43.13e6;
 const ETA = 0.3;
 
 /** Forecast humidity is known to run dry where the air is ice-supersaturated; 97 % is the threshold published for ECMWF data. */
-const RHI_THRESHOLD = 0.97;
+export const RHI_THRESHOLD = 0.97;
 
-/** Saturation vapour pressure over supercooled water, Pa. Murphy and Koop 2005. */
-function eLiquid(T: number): number {
+/** Saturation vapour pressure over supercooled water, Pa, at T kelvin. Murphy and Koop 2005. */
+export function eLiquid(T: number): number {
   return Math.exp(
     54.842763 - 6763.22 / T - 4.21 * Math.log(T) + 0.000367 * T +
       Math.tanh(0.0415 * (T - 218.8)) * (53.878 - 1331.22 / T - 9.44523 * Math.log(T) + 0.014025 * T),
   );
 }
 
-/** Saturation vapour pressure over ice, Pa. Murphy and Koop 2005. */
-function eIce(T: number): number {
+/** Saturation vapour pressure over ice, Pa, at T kelvin. Murphy and Koop 2005. */
+export function eIce(T: number): number {
   return Math.exp(9.550426 - 5723.265 / T + 3.53068 * Math.log(T) - 0.00728332 * T);
 }
 
@@ -70,16 +70,25 @@ function eEcmwf(T: number): number {
   return a * water + (1 - a) * ice;
 }
 
+/** Slope of the line along which exhaust mixes into the air, Pa/K. Steeper at higher pressure. */
+export function mixingSlope(hPa: number): number {
+  return (EI_H2O * CP * hPa * 100) / (EPS * Q_FUEL * (1 - ETA));
+}
+
+/** The warmest air, in kelvin, in which a contrail can form at this pressure (Schumann 1996). Drier air must be colder still. */
+export function formationLimit(hPa: number): number {
+  const x = Math.log(mixingSlope(hPa) - 0.053);
+  return 273.15 - 46.46 + 9.43 * x + 0.72 * x * x;
+}
+
 /** True when a jet at this level would leave a contrail that lasts. */
 export function persistentContrail(tempC: number, rhPercent: number, hPa: number): boolean {
   const T = tempC + 273.15;
   const e = (rhPercent / 100) * eEcmwf(T);
   if (e / eIce(T) < RHI_THRESHOLD) return false;
 
-  // Slope of the exhaust mixing line, Pa/K, and the warmest temperature a contrail can form at.
-  const G = (EI_H2O * CP * hPa * 100) / (EPS * Q_FUEL * (1 - ETA));
-  const x = Math.log(G - 0.053);
-  const tMax = 273.15 - 46.46 + 9.43 * x + 0.72 * x * x;
+  const G = mixingSlope(hPa);
+  const tMax = formationLimit(hPa);
   if (T > tMax) return false;
   // Below that temperature it still needs enough humidity for the mixing line to reach liquid saturation.
   const needed = (G * (T - tMax) + eLiquid(tMax)) / eLiquid(T);
