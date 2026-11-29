@@ -35,12 +35,14 @@ export const RANGE_RINGS_NM = [10, 25, 50, 100] as const;
 
 /**
  * The watch list: aircraft worth an alert, and the area the alert covers.
- * The area is a circle around Sarasota Bradenton International, wide enough for
- * Manatee and Sarasota counties.
+ * The area is a circle around Sarasota Bradenton International. 45 NM reaches the bases
+ * of the neighbours as well as Manatee and Sarasota counties: Hillsborough's in Tampa to
+ * the north and Charlotte's at Punta Gorda to the south-east, both about 40 NM out. An
+ * alert is for a take-off, so the circle has to hold the place the aircraft leaves from.
  */
 export const WATCH = {
   label: "Mosquito control",
-  area: { code: "SRQ", name: "Sarasota Bradenton", lat: 27.3954, lon: -82.5544, radiusNm: 35 },
+  area: { code: "SRQ", name: "Sarasota Bradenton", lat: 27.3954, lon: -82.5544, radiusNm: 45 },
 } as const;
 
 export const CREDITS = {
