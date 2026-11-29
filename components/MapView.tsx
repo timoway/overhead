@@ -19,6 +19,19 @@ import type { Ends } from "@/lib/endpoints";
 
 maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 
+/* NASA's tile service sometimes answers 404 on the first request for a tile and serves it a moment later.
+   MapLibre does not ask twice, so that tile would stay a hole until the next picture. Ask once more. */
+maplibregl.addProtocol("gibs", async ({ url }, { signal }) => {
+  const address = url.replace("gibs://", "https://");
+  let answer = await fetch(address, { signal });
+  if (answer.status === 404) {
+    await new Promise((done) => setTimeout(done, 4000));
+    answer = await fetch(address, { signal });
+  }
+  if (!answer.ok) throw new maplibregl.AJAXError(answer.status, answer.statusText, address, new Blob());
+  return { data: await answer.arrayBuffer() };
+});
+
 // The saved view in the URL (#map=zoom/lat/lon) as the page was opened. MapLibre clears it when a
 // map is removed, which React's development double-mount does once, so keep our own copy.
 const bootHash = typeof window !== "undefined" ? window.location.hash : "";
@@ -501,7 +514,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
         if (source) map.removeSource("sat");
         return;
       }
-      const tiles = [satTiles(satTime)];
+      const tiles = [satTiles(satTime).replace("https://", "gibs://")];
       if (source) source.setTiles(tiles);
       else {
         map.addSource("sat", { type: "raster", tiles, tileSize: 256, maxzoom: SAT_MAXZOOM, attribution: SAT_ATTRIBUTION });
