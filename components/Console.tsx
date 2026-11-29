@@ -10,14 +10,12 @@ import { useNow } from "@/lib/hooks";
 import { store } from "@/lib/store";
 import type { ContrailPayload } from "@/lib/contrails";
 import type { IssPass } from "@/lib/iss";
-import type { SatKey } from "@/lib/satellite";
 import type { Iss } from "@/lib/useSky";
 import { useStoreVersion } from "@/lib/useStore";
 import type { Aircraft } from "@/lib/types";
 import { isWatched, watchOwner, watchShort } from "@/lib/watch";
 import { ChevronGlyph, PlaneGlyph } from "./Glyphs";
 import { Fold } from "./Fold";
-import { SAT_NAMES } from "./SatCaption";
 import { Search } from "./Search";
 import { ContrailOutlook, IssPasses } from "./Sky";
 
@@ -48,8 +46,8 @@ type Props = {
   /** Watch alerts, which ride inside the top bar on a phone so they never cover the list. */
   banner?: ReactNode;
   /** The satellite picture under the map, if one is on. */
-  sat: SatKey | null;
-  onSat: (next: SatKey | null) => void;
+  sat: boolean;
+  onSat: (on: boolean) => void;
   onShowAll: () => void;
   onShowPass: (pass: IssPass) => void;
   onPick: (hex: string) => void;
@@ -134,9 +132,9 @@ export function Console({
   const showBody = !compact || open;
   // On a phone the list sits on top of the map; picking a row should reveal what you picked.
   // A picture changes the whole map, so on a phone the list gets out of its way.
-  const chooseSat = (view: SatKey | null) => {
-    if (view) setOpen(false);
-    onSat(view);
+  const chooseSat = (on: boolean) => {
+    if (on) setOpen(false);
+    onSat(on);
   };
   const pick = (hex: string) => {
     setOpen(false);
@@ -261,18 +259,12 @@ export function Console({
                 );
               })}
             </div>
-            {/* Native radios: one tab stop, arrow keys, and "1 of 3" for a screen reader. */}
-            <fieldset className="sat-choice">
-              <legend className="section-title">Satellite</legend>
-              <div className="chips">
-                {([null, "contrails", "photo"] as const).map((view) => (
-                  <label key={view ?? "off"} className="chip chip-radio">
-                    <input type="radio" name="sat" className="visually-hidden" checked={sat === view} onChange={() => chooseSat(view)} />
-                    {view ? SAT_NAMES[view] : "Off"}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <h3 className="section-title legend-title">Satellite</h3>
+            <div className="chips">
+              <button type="button" className="chip" aria-pressed={sat} onClick={() => chooseSat(!sat)}>
+                Cloud image
+              </button>
+            </div>
             <h3 className="section-title legend-title" id="alt-title">
               Altitude, thousands of feet
             </h3>
@@ -336,7 +328,7 @@ export function Console({
             </div>
           </section>
 
-          {contrails && <ContrailOutlook data={contrails} compact={compact} satOn={sat === "contrails"} onSat={() => chooseSat("contrails")} />}
+          {contrails && <ContrailOutlook data={contrails} compact={compact} satOn={sat} onSat={() => chooseSat(true)} />}
           {iss && (
             <IssPasses
               iss={iss}

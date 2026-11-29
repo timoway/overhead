@@ -1,5 +1,5 @@
 import { HOME } from "@/lib/config";
-import { SAT_KEYS, SAT_LAYERS, satTiles, type SatKey, type SatPayload } from "@/lib/satellite";
+import { satListing, satTiles, type SatPayload } from "@/lib/satellite";
 import { USER_AGENT, cached } from "@/lib/server/cached";
 
 /**
@@ -45,8 +45,8 @@ function listed(xml: string): number[] {
 }
 
 /** How many of the probe tiles this picture has. */
-async function tilesReady(key: SatKey, takenAt: number): Promise<number> {
-  const template = satTiles(key, takenAt);
+async function tilesReady(takenAt: number): Promise<number> {
+  const template = satTiles(takenAt);
   const found = await Promise.all(
     PROBES.map(async (tile) => {
       try {
@@ -61,15 +61,13 @@ async function tilesReady(key: SatKey, takenAt: number): Promise<number> {
   return found.filter(Boolean).length;
 }
 
-async function newest(key: SatKey): Promise<number | null> {
-  const { id, matrix } = SAT_LAYERS[key];
+async function newest(): Promise<number | null> {
   const now = Date.now();
-  const url = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/1.0.0/${id}/default/${matrix}/all/${iso(now - LOOK_BACK_MS)}--${iso(now + 3600_000)}.xml`;
-  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(10_000) });
+  const res = await fetch(satListing(iso(now - LOOK_BACK_MS), iso(now + 3600_000)), { headers: HEADERS, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`NASA GIBS answered ${res.status}`);
   let best: { takenAt: number; ready: number } | null = null;
   for (const takenAt of listed(await res.text())) {
-    const ready = await tilesReady(key, takenAt);
+    const ready = await tilesReady(takenAt);
     if (ready === PROBES.length) return takenAt;
     if (!best || ready > best.ready) best = { takenAt, ready };
   }
@@ -77,9 +75,6 @@ async function newest(key: SatKey): Promise<number | null> {
   return best && best.ready >= PROBES.length - 1 ? best.takenAt : null;
 }
 
-export function satelliteTimes(): Promise<SatPayload> {
-  return cached("satellite", FRESH_MS, KEEP_MS, async () => {
-    const times = await Promise.all(SAT_KEYS.map(newest));
-    return Object.fromEntries(SAT_KEYS.map((k, i) => [k, times[i] ?? null])) as SatPayload;
-  });
+export function satelliteTime(): Promise<SatPayload> {
+  return cached("satellite", FRESH_MS, KEEP_MS, async () => ({ takenAt: await newest() }));
 }

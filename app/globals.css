@@ -786,36 +786,6 @@ a:hover {
   background: var(--color-paper-3);
 }
 
-/* The satellite choice: the same chips, as radios. One of three is always on. */
-
-.sat-choice {
-  margin: var(--space-md) 0 0;
-  padding: 0;
-  border: 0;
-}
-
-.sat-choice legend {
-  padding: 0;
-}
-
-.chip-radio {
-  position: relative;
-}
-
-.chip-radio:not(:has(:checked)) {
-  color: var(--color-muted);
-}
-
-.chip-radio:not(:has(:checked))::before {
-  background: none;
-  border-color: var(--color-rule-strong);
-}
-
-.chip-radio:has(:focus-visible) {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
 /* Altitude legend: the key to the map, directly under the filters that share its section. */
 
 .legend-title {

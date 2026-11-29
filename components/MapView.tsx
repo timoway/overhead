@@ -8,7 +8,7 @@ import { BANDS, bandOf, readRamp, toRgb, type Ramp } from "@/lib/altitude";
 import { groupOf, labelOf, shapeOf, type Group, type Shape } from "@/lib/classify";
 import { HOME, INITIAL_VIEW, REGION_BOUNDS } from "@/lib/config";
 import type { IssPass } from "@/lib/iss";
-import { SAT_ATTRIBUTION, SAT_LAYERS, SAT_PAINT, satTiles, type SatKey } from "@/lib/satellite";
+import { SAT_ATTRIBUTION, SAT_MAXZOOM, SAT_PAINT, satTiles } from "@/lib/satellite";
 import { isWatched } from "@/lib/watch";
 import { fmtAltShort, trendOf } from "@/lib/format";
 import { greatCircle } from "@/lib/geo";
@@ -44,8 +44,8 @@ type Props = {
   /** The space station pass whose ground track is drawn, and the station itself while it is over the map. */
   pass: IssPass | null;
   station: [number, number] | null;
-  /** The satellite picture under the map's lines and labels, if one is switched on. */
-  satellite: { key: SatKey; takenAt: number } | null;
+  /** When the satellite picture under the map was taken, if the picture is switched on and one exists. */
+  satellite: number | null;
   /** Space taken by the docked panels, so "centre" means the centre of the visible map. */
   padding: { top: number; left: number; right: number; bottom: number };
   onSelect: (hex: string | null) => void;
@@ -482,43 +482,40 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
 
   /* The satellite picture: a raster layer over land and water, under every line, label and aircraft. */
   const satHalos = useRef(new Map<string, number>());
-  const satKey = props.satellite?.key;
-  const satTime = props.satellite?.takenAt;
+  const satTime = props.satellite;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const halos = satHalos.current;
     const apply = () => {
       const source = map.getSource("sat") as RasterTileSource | undefined;
-      const on = Boolean(satKey && satTime);
+      const on = satTime !== null;
       // The map's own dressing changes with the picture: no roads, wider halos.
       for (const id of ROAD_LAYERS) map.setLayoutProperty(id, "visibility", on ? "none" : "visible");
       for (const id of HALO_LAYERS) {
         if (!halos.has(id)) halos.set(id, map.getPaintProperty(id, "text-halo-width") as number);
         map.setPaintProperty(id, "text-halo-width", on ? 2 : halos.get(id));
       }
-      if (!satKey || !satTime) {
+      if (satTime === null) {
         if (map.getLayer("sat")) map.removeLayer("sat");
         if (source) map.removeSource("sat");
         return;
       }
-      const tiles = [satTiles(satKey, satTime)];
+      const tiles = [satTiles(satTime)];
       if (source) source.setTiles(tiles);
       else {
-        map.addSource("sat", { type: "raster", tiles, tileSize: 256, maxzoom: SAT_LAYERS[satKey].maxzoom, attribution: SAT_ATTRIBUTION });
-        map.addLayer({ id: "sat", type: "raster", source: "sat" }, COAST);
+        map.addSource("sat", { type: "raster", tiles, tileSize: 256, maxzoom: SAT_MAXZOOM, attribution: SAT_ATTRIBUTION });
+        map.addLayer({ id: "sat", type: "raster", source: "sat", paint: SAT_PAINT }, COAST);
       }
       // A new credit makes the control open itself; on a phone that puts it under the caption.
       if (window.matchMedia("(max-width: 900px)").matches) {
         map.once("idle", () => container.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
       }
-      const paint = SAT_PAINT[satKey];
-      for (const name of Object.keys(paint) as (keyof typeof paint)[]) map.setPaintProperty("sat", name, paint[name]);
     };
     // The viewer's choice is restored before the style has loaded.
     if (map.getLayer(COAST)) apply();
     else map.once("load", apply);
-  }, [satKey, satTime]);
+  }, [satTime]);
 
   /* Anything that changes what the route overlay should show. */
   useEffect(() => {

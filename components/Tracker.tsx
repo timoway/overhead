@@ -13,7 +13,6 @@ import { useMediaQuery } from "@/lib/hooks";
 import { cellOf, startPolling, type Box } from "@/lib/poller";
 import { store } from "@/lib/store";
 import type { IssPass } from "@/lib/iss";
-import { SAT_KEYS, type SatKey } from "@/lib/satellite";
 import { useContrails, useIss, useSatellite } from "@/lib/useSky";
 import { PASS_SOON_MS } from "./Sky";
 import { useStoreVersion } from "@/lib/useStore";
@@ -49,16 +48,16 @@ export default function Tracker() {
   const estimate = useRef<{ code: string; since: number } | null>(null);
   const contrails = useContrails();
   const iss = useIss();
-  /** Which satellite picture is under the map, if any. */
-  const [sat, setSat] = useState<SatKey | null>(null);
+  /** Is the satellite picture under the map? */
+  const [sat, setSat] = useState(false);
   const [zoom, setZoom] = useState(0);
-  const satTimes = useSatellite(sat !== null);
-  // undefined while the times are being looked up; null when the service has no picture.
-  const satTaken = sat ? (satTimes ? satTimes[sat] : undefined) : undefined;
-  const chooseSat = (next: SatKey | null) => {
-    setSat(next);
+  const satTime = useSatellite(sat);
+  // undefined while the time is being looked up; null when the service has no picture.
+  const satTaken = sat ? satTime?.takenAt : undefined;
+  const chooseSat = (on: boolean) => {
+    setSat(on);
     try {
-      if (next) localStorage.setItem(SAT_KEY, next);
+      if (on) localStorage.setItem(SAT_KEY, "1");
       else localStorage.removeItem(SAT_KEY);
     } catch {
       /* private mode */
@@ -92,8 +91,8 @@ export default function Tracker() {
       /* first visit */
     }
     try {
-      const savedSat = localStorage.getItem(SAT_KEY);
-      if (SAT_KEYS.includes(savedSat as SatKey)) setSat(savedSat as SatKey);
+      // Any saved value counts, including the names of the two views this once had.
+      if (localStorage.getItem(SAT_KEY)) setSat(true);
     } catch {
       /* private mode */
     }
@@ -404,7 +403,7 @@ export default function Tracker() {
         ends={ends}
         pass={pass}
         station={iss?.now ?? null}
-        satellite={sat && satTaken ? { key: sat, takenAt: satTaken } : null}
+        satellite={sat && satTaken ? satTaken : null}
         padding={padding}
         onSelect={(hex) => select(hex)}
         onBounds={(b) => {
@@ -415,7 +414,7 @@ export default function Tracker() {
         onUserMove={() => setFollow(false)}
       />
 
-      {sat && <SatCaption view={sat} takenAt={satTaken} zoom={zoom} onOff={() => chooseSat(null)} />}
+      {sat && <SatCaption takenAt={satTaken} zoom={zoom} onOff={() => chooseSat(false)} />}
 
       {selected && (
         <DetailPanel

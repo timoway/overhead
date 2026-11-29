@@ -93,7 +93,7 @@ export function useIss(): Iss | null {
   return iss;
 }
 
-/** When the newest satellite pictures were taken. Asked only while a picture is on the map. */
+/** When the newest satellite picture was taken. Asked only while the picture is on the map. */
 export function useSatellite(on: boolean): SatPayload | null {
   const [times, setTimes] = useState<SatPayload | null>(null);
   useEffect(() => {

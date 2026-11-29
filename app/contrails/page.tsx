@@ -231,23 +231,26 @@ export default function ContrailsPage() {
 
         <h2>Check it against the sky</h2>
         <p>
-          The map can show a satellite image under the aircraft. In the list, under Show, choose <b>Contrail view</b>.
+          The map can show a satellite image under the aircraft. In the list, under Show, switch on <b>Cloud image</b>.
         </p>
         <ul className="page-list">
           <li>
-            <b>Thin ice cloud is the darkest thing in the image, near black.</b> A straight dark line is likely a contrail that has spread. Thick cloud is dull red, and clear sky is pale.
+            <b>In daylight, a contrail is a thin, straight white line.</b> Nothing else in the sky is ruled like
+            that. Where several cross, aircraft are flying through a layer that makes them last.
           </li>
           <li>
-            <b>The image is one to two hours behind the aircraft drawn on it.</b> The aircraft that made a line has
-            gone, and the wind has moved the line.
+            <b>The image is about an hour behind the aircraft drawn on it.</b> The aircraft that made a line has gone,
+            and the wind has moved the line.
           </li>
           <li>
             <b>A new contrail is narrower than one pixel.</b> Only contrails that have lasted half an hour or more
             show. So “likely” in the forecast and nothing in the image can both be right.
           </li>
           <li>
-            <b>Natural cirrus is thin ice cloud too.</b> The image cannot tell the two apart. Shape can: contrails are
-            straight.
+            <b>Thick cloud hides them.</b> On an overcast day there is nothing to see, whatever the forecast says.
+          </li>
+          <li>
+            <b>At night the image is infrared.</b> Thin cloud is faint in it, and the bright points are city lights.
           </li>
         </ul>
 
