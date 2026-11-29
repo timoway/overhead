@@ -2092,6 +2092,13 @@ a:hover {
   }
 }
 
+/* A short phone with the sheet open has no map left for a caption: the top bar and the sheet meet. */
+@media (max-width: 900px) and (max-height: 640px) {
+  .has-detail .sat-caption {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .detail,
   .banner {
