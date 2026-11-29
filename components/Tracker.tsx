@@ -4,7 +4,9 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { alertBody, alertTitle, scanWatch, systemNotify, type WatchAlert } from "@/lib/alerts";
 import { readRamp, type Ramp } from "@/lib/altitude";
-import { routableCallsign, type Group } from "@/lib/classify";
+import { routableCallsign, shapeOf, type Group } from "@/lib/classify";
+import { likelyDestination, resolveEnds, seenLanding, seenOrigin, type Ends, type Field } from "@/lib/endpoints";
+import { loadFields } from "@/lib/fields";
 import { HOME, WATCH } from "@/lib/config";
 import { bearing, distanceNm } from "@/lib/geo";
 import { useMediaQuery } from "@/lib/hooks";
@@ -19,7 +21,7 @@ import type { Aircraft, FlightRoute, RoutePayload, TrailPayload } from "@/lib/ty
 import { Alerts } from "./Alerts";
 import { Console, type Notify } from "./Console";
 import { SatCaption } from "./SatCaption";
-import { DetailPanel, type RouteState } from "./DetailPanel";
+import { DetailPanel, type Lookup } from "./DetailPanel";
 import { HomeGlyph, MinusGlyph, PlusGlyph } from "./Glyphs";
 import type { MapHandle } from "./MapView";
 
@@ -29,27 +31,6 @@ const HIDDEN_KEY = "overhead-hidden";
 const NOTIFY_KEY = "overhead-notify";
 const SAT_KEY = "overhead-sat";
 const MAX_ALERTS = 3;
-
-/**
- * A scheduled route is only drawn if the aircraft is plausibly flying it.
- * Callsign schedules are wrong often enough (reused flight numbers, multi-leg days,
- * diversions) that drawing every one of them would put confident lines in the wrong place.
- */
-function plausible(route: FlightRoute, a: Aircraft): boolean {
-  const { origin: o, destination: d } = route;
-  const direct = distanceNm(o.lat, o.lon, d.lat, d.lon);
-  const flown = distanceNm(o.lat, o.lon, a.lat, a.lon);
-  const left = distanceNm(a.lat, a.lon, d.lat, d.lon);
-  // Far off the line between the two airports.
-  if (flown + left - direct > Math.max(120, direct * 0.3)) return false;
-  // En route, but pointed away from where the schedule says it is going.
-  if (!a.gnd && a.trk !== undefined && flown > 40 && left > 40) {
-    const off = Math.abs(((a.trk - bearing(a.lat, a.lon, d.lat, d.lon) + 540) % 360) - 180);
-    // Weather and traffic bend a route by tens of degrees, not by this much.
-    if (off > 75) return false;
-  }
-  return true;
-}
 
 export default function Tracker() {
   const map = useRef<MapHandle>(null);
@@ -62,7 +43,10 @@ export default function Tracker() {
   const [follow, setFollow] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<Group>>(() => new Set());
   const [inView, setInView] = useState(0);
-  const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; route: FlightRoute | null } | null>(null);
+  const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; routes: FlightRoute[] } | null>(null);
+  const [fields, setFields] = useState<Field[]>([]);
+  /** A weak estimate is held back until it has named the same airport for a while. */
+  const estimate = useRef<{ code: string; since: number } | null>(null);
   const contrails = useContrails();
   const iss = useIss();
   /** Which satellite picture is under the map, if any. */
@@ -253,7 +237,7 @@ export default function Tracker() {
       return;
     }
     let cancelled = false;
-    setLookup({ callsign, state: "loading", route: null });
+    setLookup({ callsign, state: "loading", routes: [] });
     // The server answers only for a callsign it can see in the cell we name.
     const cell = focus.current && cellOf(focus.current);
     fetch(`/api/route/${callsign}?cell=${cell?.id ?? ""}`)
@@ -262,30 +246,58 @@ export default function Tracker() {
         return (await r.json()) as RoutePayload;
       })
       .then((body) => {
-        if (!cancelled) setLookup({ callsign, state: "done", route: body.route });
+        if (!cancelled) setLookup({ callsign, state: "done", routes: body.routes });
       })
       .catch(() => {
-        if (!cancelled) setLookup({ callsign, state: "error", route: null });
+        if (!cancelled) setLookup({ callsign, state: "error", routes: [] });
       });
     return () => {
       cancelled = true;
     };
   }, [callsign]);
 
-  const routeState: RouteState = useMemo(() => {
-    if (!sel || !callsign) return { status: "none" };
-    if (!lookup || lookup.callsign !== callsign || lookup.state === "loading") return { status: "loading" };
-    if (lookup.state === "error") return { status: "error" };
-    if (!lookup.route) return { status: "unknown" };
-    return plausible(lookup.route, sel)
-      ? { status: "ok", route: lookup.route }
-      : { status: "mismatch", route: lookup.route };
-    // `sel` is a live, mutable object: re-check on every poll, because an aircraft that was
-    // plausibly on its route a minute ago may have turned away from it since.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel?.hex, callsign, lookup, version]);
+  /* The airports, once someone selects an aircraft; the map has usually fetched the file already. */
+  useEffect(() => {
+    if (!selected || fields.length) return;
+    let cancelled = false;
+    loadFields().then(
+      (list) => {
+        if (!cancelled) setFields(list);
+      },
+      () => {
+        /* Without airports the panel shows schedules only. */
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, fields.length]);
 
-  const drawnRoute = routeState.status === "ok" ? routeState.route : null;
+  const lookupState: Lookup = !callsign ? "none" : !lookup || lookup.callsign !== callsign ? "loading" : lookup.state;
+
+  /* Where it came from and where it is going: the schedules, and what the app saw itself. */
+  const ends: Ends | null = useMemo(() => {
+    if (!sel) return null;
+    const trail = store.trail(sel.hex);
+    const legs = lookup && lookup.callsign === callsign && lookup.state === "done" ? lookup.routes : [];
+    const shape = shapeOf(sel);
+    const out = resolveEnds(
+      sel,
+      legs,
+      fields.length ? seenOrigin(trail, fields) : null,
+      fields.length ? likelyDestination(sel, fields, shape === "airliner" || shape === "heavy") : null,
+      seenLanding(trail),
+    );
+    // Near a cluster of airports a guess can hop from one to the next. Show it only once it has held for 20 seconds.
+    if (out.to?.kind === "estimated") {
+      const held = estimate.current;
+      if (held?.code !== out.to.place.code) estimate.current = { code: out.to.place.code, since: Date.now() };
+      if (Date.now() - (estimate.current?.since ?? 0) < 20_000) return { ...out, to: null, leftNm: null };
+    } else estimate.current = null;
+    return out;
+    // `sel` is a live, mutable object: work it out again on every poll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel?.hex, callsign, lookup, version, fields]);
 
   const toggleGroup = (g: Group) => {
     setHidden((prev) => {
@@ -389,7 +401,7 @@ export default function Tracker() {
         selected={selected}
         follow={follow}
         hidden={hidden}
-        route={drawnRoute}
+        ends={ends}
         pass={pass}
         station={iss?.now ?? null}
         satellite={sat && satTaken ? { key: sat, takenAt: satTaken } : null}
@@ -410,7 +422,8 @@ export default function Tracker() {
           key={selected}
           hex={selected}
           ramp={ramp}
-          route={routeState}
+          ends={ends}
+          lookup={lookupState}
           follow={follow}
           onFollow={setFollow}
           onFitRoute={() => {

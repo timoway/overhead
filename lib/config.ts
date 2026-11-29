@@ -48,6 +48,7 @@ export const CREDITS = {
   /** Shown instead while the fallback feed is answering. */
   positionsFallback: { label: "adsb.lol", href: "https://adsb.lol/" },
   routes: { label: "adsbdb", href: "https://www.adsbdb.com/" },
+  routesToo: { label: "adsb.lol", href: "https://www.adsb.lol/" },
   airports: { label: "OurAirports", href: "https://ourairports.com/" },
   weather: { label: "Open-Meteo", href: "https://open-meteo.com/" },
   orbits: { label: "CelesTrak", href: "https://celestrak.org/" },

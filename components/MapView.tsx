@@ -15,7 +15,7 @@ import { greatCircle } from "@/lib/geo";
 import { BRACKETS, ICON_PIXEL_RATIO, iconId, renderBrackets, renderIcon } from "@/lib/icons";
 import { AIRCRAFT_LAYERS, AIRPORT_LAYERS, COAST, HALO_LAYERS, ROAD_LAYERS, WATCH_ICON, buildStyle, readPalette } from "@/lib/mapStyle";
 import { store } from "@/lib/store";
-import type { FlightRoute } from "@/lib/types";
+import type { Ends } from "@/lib/endpoints";
 
 maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
 
@@ -39,8 +39,8 @@ type Props = {
   selected: string | null;
   follow: boolean;
   hidden: ReadonlySet<Group>;
-  /** The selected flight's scheduled route, if it has one and it matches where the aircraft is. */
-  route: FlightRoute | null;
+  /** Where the selected flight came from and is going, as far as the schedules and the app know. */
+  ends: Ends | null;
   /** The space station pass whose ground track is drawn, and the station itself while it is over the map. */
   pass: IssPass | null;
   station: [number, number] | null;
@@ -338,7 +338,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
       if (!source) return;
       const m = markers.current;
       const a = hex ? store.get(hex) : undefined;
-      const route = live.current.route;
+      const ends = live.current.ends;
 
       if (!hex) {
         source.setData({ type: "FeatureCollection", features: [] });
@@ -393,36 +393,46 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
       if (a) run.push(here);
       flush();
 
-      if (route && a) {
+      // Great circles to far airports can wrap; keep them on the aircraft's side of the map.
+      const shift = (line: [number, number][], anchorLon: number, anchorIndex: number) => {
+        const ref = line[anchorIndex]?.[0] ?? anchorLon;
+        const delta = Math.round((anchorLon - ref) / 360) * 360;
+        return delta ? line.map(([x, y]) => [x + delta, y] as [number, number]) : line;
+      };
+      const from = a ? ends?.from : null;
+      const to = a ? ends?.to : null;
+
+      // The origin: a tag at the airport. A line back to it only when the schedule is all we have;
+      // when the app saw the take-off, the trail is the line, and it is real.
+      if (from && from.kind !== "here") {
         const first = pts[0];
         const start: [number, number] = first ? [first[2], first[1]] : here;
-        const o = route.origin;
-        const d = route.destination;
-        const behind = greatCircle(o.lat, o.lon, start[1], start[0]);
-        const ahead = greatCircle(here[1], here[0], d.lat, d.lon);
-        // Great circles to far airports can wrap; keep them on the aircraft's side of the map.
-        const shift = (line: [number, number][], anchorLon: number, anchorIndex: number) => {
-          const ref = line[anchorIndex]?.[0] ?? anchorLon;
-          const delta = Math.round((anchorLon - ref) / 360) * 360;
-          return delta ? line.map(([x, y]) => [x + delta, y] as [number, number]) : line;
-        };
-        const behindLine = shift(behind, start[0], behind.length - 1);
-        const aheadLine = shift(ahead, here[0], 0);
-        if (behindLine.length > 1) {
-          features.push({ type: "Feature", properties: { kind: "behind" }, geometry: { type: "LineString", coordinates: behindLine } });
+        const line = greatCircle(from.place.lat, from.place.lon, start[1], start[0]);
+        const back = shift(line, start[0], line.length - 1);
+        if (from.kind === "scheduled" && back.length > 1) {
+          features.push({ type: "Feature", properties: { kind: "behind" }, geometry: { type: "LineString", coordinates: back } });
         }
-        if (aheadLine.length > 1) {
-          features.push({ type: "Feature", properties: { kind: "ahead" }, geometry: { type: "LineString", coordinates: aheadLine } });
-        }
-        const oPos = behindLine[0] ?? [o.lon, o.lat];
-        const dPos = aheadLine[aheadLine.length - 1] ?? [d.lon, d.lat];
-        bounds.extend(oPos).extend(dPos);
-        m.origin = placeEndpoint(map, m.origin, oPos, o.iata ?? o.icao ?? "DEP", "from");
-        m.destination = placeEndpoint(map, m.destination, dPos, d.iata ?? d.icao ?? "ARR", "to");
+        const pos = back[0] ?? [from.place.lon, from.place.lat];
+        bounds.extend(pos);
+        m.origin = placeEndpoint(map, m.origin, pos, from.place.code, "from", false);
       } else {
         m.origin?.remove();
+        m.origin = undefined;
+      }
+
+      // The destination: dashes and a filled tag when it is firm, dots and a hollow tag when it is a guess.
+      if (to && to.kind !== "landed") {
+        const ahead = shift(greatCircle(here[1], here[0], to.place.lat, to.place.lon), here[0], 0);
+        const guess = to.kind === "estimated";
+        if (ahead.length > 1) {
+          features.push({ type: "Feature", properties: { kind: guess ? "ahead-est" : "ahead" }, geometry: { type: "LineString", coordinates: ahead } });
+        }
+        const pos = ahead[ahead.length - 1] ?? [to.place.lon, to.place.lat];
+        bounds.extend(pos);
+        m.destination = placeEndpoint(map, m.destination, pos, to.place.code, "to", guess);
+      } else {
         m.destination?.remove();
-        m.origin = m.destination = undefined;
+        m.destination = undefined;
       }
 
       routeBounds.current = bounds;
@@ -481,9 +491,8 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
     const apply = () => {
       const source = map.getSource("sat") as RasterTileSource | undefined;
       const on = Boolean(satKey && satTime);
-      // The map's own dressing changes with the picture: no roads, a firmer coast, wider halos.
+      // The map's own dressing changes with the picture: no roads, wider halos.
       for (const id of ROAD_LAYERS) map.setLayoutProperty(id, "visibility", on ? "none" : "visible");
-      map.setPaintProperty(COAST, "line-width", on ? 1.1 : 0.7);
       for (const id of HALO_LAYERS) {
         if (!halos.has(id)) halos.set(id, map.getPaintProperty(id, "text-halo-width") as number);
         map.setPaintProperty(id, "text-halo-width", on ? 2 : halos.get(id));
@@ -514,7 +523,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
   /* Anything that changes what the route overlay should show. */
   useEffect(() => {
     forceRoute.current = true;
-  }, [props.selected, props.route]);
+  }, [props.selected, props.ends]);
 
   return (
     <div className="map-wrap">
@@ -560,15 +569,18 @@ function placeEndpoint(
   pos: [number, number] | number[],
   code: string,
   kind: "from" | "to",
+  guess: boolean,
 ): maplibregl.Marker {
   const lngLat: [number, number] = [pos[0] ?? 0, pos[1] ?? 0];
   if (existing) {
     const el = existing.getElement();
     if (el.textContent !== code) el.textContent = code;
+    // MapLibre adds its own classes to a marker; change only ours.
+    el.classList.toggle("is-estimate", guess);
     return existing.setLngLat(lngLat);
   }
   const el = document.createElement("div");
-  el.className = `endpoint endpoint-${kind}`;
+  el.className = `endpoint endpoint-${kind}${guess ? " is-estimate" : ""}`;
   el.textContent = code;
   return new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -6] }).setLngLat(lngLat).addTo(map);
 }

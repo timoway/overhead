@@ -195,13 +195,15 @@ export function buildStyle(c: Palette): StyleSpecification {
       },
     },
     // The coast: one thin line where the land stops. A satellite picture goes directly under it.
+    // It is the outline of an empty fill, not a line layer: the sea is a few enormous polygons,
+    // and as lines they overflow the map's vertex limit when zoomed far out.
     {
       id: COAST,
-      type: "line",
+      type: "fill",
       source: "osm",
       "source-layer": "water",
       filter: ["!=", ["get", "brunnel"], "tunnel"],
-      paint: { "line-color": c["--map-water-line"], "line-width": 0.7 },
+      paint: { "fill-color": "rgba(0, 0, 0, 0)", "fill-outline-color": c["--map-water-line"] },
     },
     {
       id: "graticule-minor",
@@ -462,6 +464,15 @@ export function buildStyle(c: Palette): StyleSpecification {
       filter: ["==", ["get", "kind"], "ahead"],
       layout: { "line-cap": "butt" },
       paint: { "line-color": c["--color-accent"], "line-width": 1.4, "line-dasharray": [4, 4] },
+    },
+    // A guessed destination: dots, not dashes, and fainter. Round caps turn the short dashes into dots.
+    {
+      id: "route-ahead-est",
+      type: "line",
+      source: "route",
+      filter: ["==", ["get", "kind"], "ahead-est"],
+      layout: { "line-cap": "round" },
+      paint: { "line-color": c["--color-accent"], "line-width": 1.8, "line-dasharray": [0.4, 2.6], "line-opacity": 0.8 },
     },
     {
       id: "trail-casing",

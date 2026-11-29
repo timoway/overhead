@@ -54,14 +54,18 @@ export type Airport = {
   lon: number;
 };
 
+/** One leg a schedule lists for a callsign. A multi-stop flight number gives one of these per leg. */
 export type FlightRoute = {
   callsign: string;
   airline?: string;
   origin: Airport;
   destination: Airport;
+  /** Which schedule said so. */
+  source: "adsbdb" | "adsb.lol";
 };
 
-export type RoutePayload = { route: FlightRoute | null };
+/** Every leg either schedule lists; the browser keeps the one the aircraft is actually flying. */
+export type RoutePayload = { routes: FlightRoute[] };
 
 /** [epoch seconds, lat, lon, altitude ft (-1 = on ground, -9999 = unknown)] */
 export type TrailPoint = [number, number, number, number];

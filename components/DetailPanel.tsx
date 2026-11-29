@@ -24,29 +24,25 @@ import { missionOf } from "@/lib/mission";
 import { store } from "@/lib/store";
 import { sunElevation } from "@/lib/sun";
 import { useStoreVersion } from "@/lib/useStore";
-import type { FlightRoute } from "@/lib/types";
+import type { End, Ends } from "@/lib/endpoints";
 import { watchOwner } from "@/lib/watch";
 import { CloseGlyph, PlaneGlyph } from "./Glyphs";
 
-export type RouteState =
-  | { status: "none" }
-  | { status: "loading" }
-  | { status: "ok"; route: FlightRoute }
-  | { status: "mismatch"; route: FlightRoute }
-  | { status: "unknown" }
-  | { status: "error" };
+/** Where the schedule lookup stands. "none": this callsign is not a flight number, so nothing was asked. */
+export type Lookup = "none" | "loading" | "error" | "done";
 
 type Props = {
   hex: string;
   ramp: Ramp | null;
-  route: RouteState;
+  ends: Ends | null;
+  lookup: Lookup;
   follow: boolean;
   onFollow: (on: boolean) => void;
   onFitRoute: () => void;
   onClose: () => void;
 };
 
-export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, onClose }: Props) {
+export function DetailPanel({ hex, ramp, ends, lookup, follow, onFollow, onFitRoute, onClose }: Props) {
   const version = useStoreVersion();
   const now = useNow(1000);
   const a = store.get(hex);
@@ -142,24 +138,11 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
   const homeNm = distanceNm(HOME.lat, HOME.lon, lat, lon);
   const homeBrg = bearing(HOME.lat, HOME.lon, lat, lon);
   const color = ramp ? (a.gnd ? ramp.ground : ramp.at(a.alt)) : "currentColor";
-  const airline = route.status === "ok" || route.status === "mismatch" ? route.route.airline : undefined;
+  const airline = ends?.schedule?.airline;
   // The feed sometimes leaves the owner out; the watch list still knows who flies it.
   const owner = watchOwner(a);
   const sub = [airline ?? (a.op ? titleCase(a.op) : (owner ?? undefined)), a.type, a.reg].filter(Boolean).join(" · ");
   const climbingTo = !a.gnd && a.sel !== undefined && a.alt !== null && Math.abs(a.sel - a.alt) > 400 ? a.sel : null;
-
-  let leg: { flown: number; left: number; fraction: number; eta: number | null } | null = null;
-  if (route.status === "ok") {
-    const { origin: o, destination: d } = route.route;
-    const flown = distanceNm(o.lat, o.lon, lat, lon);
-    const left = distanceNm(lat, lon, d.lat, d.lon);
-    leg = {
-      flown,
-      left,
-      fraction: flown + left > 0 ? flown / (flown + left) : 0,
-      eta: !a.gnd && a.gs !== undefined && a.gs > 80 ? (left / a.gs) * 60 : null,
-    };
-  }
 
   return (
     <aside ref={panel} tabIndex={-1} className="detail" aria-label={`Selected aircraft ${labelOf(a)}`}>
@@ -184,50 +167,7 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
 
       {owner && <Spray owner={owner} helicopter={isHelicopter(a)} sunDeg={sunElevation(now, a.lat, a.lon)} />}
 
-      <section className="route" aria-label="Route">
-        {route.status === "ok" && leg && (
-          <>
-            <div className="route-ends">
-              <div>
-                <b className="route-code">{route.route.origin.iata ?? route.route.origin.icao ?? "—"}</b>
-                <span>{route.route.origin.city ?? route.route.origin.name}</span>
-              </div>
-              <div className="route-end-to">
-                <b className="route-code">{route.route.destination.iata ?? route.route.destination.icao ?? "—"}</b>
-                <span>{route.route.destination.city ?? route.route.destination.name}</span>
-              </div>
-            </div>
-            <div
-              className="route-bar"
-              role="progressbar"
-              aria-label="Distance flown"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(leg.fraction * 100)}
-            >
-              <span className="route-flown" style={{ transform: `scaleX(${leg.fraction})` }} />
-              <span className="route-plane" style={{ left: `${leg.fraction * 100}%` }} />
-            </div>
-            <p className="route-note num">
-              {fmtDistance(leg.flown)} flown · {fmtDistance(leg.left)} to go
-              {leg.eta !== null && ` · about ${fmtDuration(leg.eta)} at this speed`}
-            </p>
-          </>
-        )}
-        {route.status === "loading" && <p className="route-note">Looking up the scheduled route…</p>}
-        {route.status === "mismatch" && (
-          <p className="route-note">
-            The schedule lists {route.route.origin.iata ?? route.route.origin.icao} to{" "}
-            {route.route.destination.iata ?? route.route.destination.icao} for this callsign, but the aircraft is nowhere
-            near that path. Not drawn.
-          </p>
-        )}
-        {route.status === "unknown" && <p className="route-note">No scheduled route on file for this callsign.</p>}
-        {route.status === "none" && (
-          <p className="route-note">Private and unscheduled flights do not publish a route. The line on the map is where it has flown.</p>
-        )}
-        {route.status === "error" && <p className="route-note">The route lookup did not answer. Positions are unaffected.</p>}
-      </section>
+      <Route ends={ends} lookup={lookup} gs={a.gnd ? undefined : a.gs} />
 
       <dl className="readouts">
         <div>
@@ -317,7 +257,7 @@ export function DetailPanel({ hex, ramp, route, follow, onFollow, onFitRoute, on
           Follow
         </button>
         <button type="button" className="btn" onClick={onFitRoute}>
-          {route.status === "ok" ? "Whole route" : "Whole track"}
+          {ends?.from && ends.to ? "Whole route" : "Whole track"}
         </button>
         <button type="button" className="btn" onClick={copyLink}>
           {copied === "yes" ? "Link copied" : copied === "failed" ? "Copy from address bar" : "Copy link"}
@@ -361,6 +301,105 @@ function Spray({ owner, helicopter, sunDeg }: { owner: string; helicopter: boole
         </p>
       )}
       <p className="sky-note">The app cannot see what is on board. This is read from the time of day and the kind of aircraft.</p>
+    </section>
+  );
+}
+
+const clock = new Intl.DateTimeFormat("en-US", { timeZone: HOME.tz, hour: "numeric", minute: "2-digit" });
+const SOURCES = { adsbdb: "https://www.adsbdb.com/", "adsb.lol": "https://www.adsb.lol/" } as const;
+
+/** One word above each airport code says how the app knows it. That word is the whole key. */
+function how(end: End | null, side: "from" | "to") {
+  const lead = side === "from" ? "From" : "To";
+  if (!end) return lead;
+  switch (end.kind) {
+    case "scheduled":
+      return `${lead} · scheduled`;
+    case "seen":
+      return (
+        <>
+          From · seen <span className="num">{clock.format(end.at * 1000)}</span>
+        </>
+      );
+    case "here":
+      return "On the ground";
+    case "estimated":
+      return "To · estimated";
+    case "approach":
+      return "To · on approach";
+    case "landed":
+      return (
+        <>
+          Landed <span className="num">{clock.format(end.at * 1000)}</span>
+        </>
+      );
+  }
+}
+
+const townOf = (end: End) => end.place.city ?? end.place.name;
+
+/**
+ * Where the flight came from and where it is going. A fact is drawn solid; a guess is muted
+ * and dotted, and is the only thing that carries a caveat.
+ */
+function Route({ ends, lookup, gs }: { ends: Ends | null; lookup: Lookup; gs: number | undefined }) {
+  const from = ends?.from ?? null;
+  const to = ends?.to ?? null;
+  const flown = ends?.flownNm ?? null;
+  const left = ends?.leftNm ?? null;
+  const minutes = left !== null && gs !== undefined && gs > 80 ? (left / gs) * 60 : null;
+
+  let note: string;
+  if (to?.kind === "landed" || from?.kind === "here") note = `On the ground at ${townOf((to ?? from) as End)}.`;
+  else if (ends?.done !== null && ends?.done !== undefined && flown !== null && left !== null)
+    note = `${fmtDistance(flown)} flown · ${fmtDistance(left)} to go${minutes !== null ? ` · about ${fmtDuration(minutes)} at this speed` : ""}`;
+  else if (to?.kind === "estimated" && left !== null)
+    note = `${flown !== null ? `${fmtDistance(flown)} flown · descending` : "Descending"} toward ${townOf(to)}, ${fmtDistance(left)} away. This can change.`;
+  else if (to?.kind === "approach" && left !== null)
+    note = `On approach to ${townOf(to)} · ${fmtDistance(left)} to go${minutes !== null ? ` · about ${fmtDuration(minutes)}` : ""}`;
+  else if (from?.kind === "seen" && flown !== null)
+    note = `Took off ${fmtDuration(Math.max(0, (Date.now() / 1000 - from.at) / 60))} ago · ${fmtDistance(flown)} flown`;
+  else if (lookup === "loading") note = "Looking up the route…";
+  else if (lookup === "error") note = "The route lookup did not answer. Positions are unaffected.";
+  else if (ends?.rejected)
+    note = `The schedule lists ${ends.rejected.origin.iata ?? ends.rejected.origin.icao} to ${ends.rejected.destination.iata ?? ends.rejected.destination.icao} for this flight number. This aircraft is not on that path, so it is not shown.`;
+  else if (lookup === "none") note = "Private and unscheduled flights do not publish a route.";
+  else note = "No route on file, and the app was not watching at take-off.";
+
+  const end = (e: End | null, side: "from" | "to") => (
+    <div className={side === "to" ? "route-end-to" : undefined}>
+      <span className="route-how">{how(e, side)}</span>
+      <b className={`route-code${e?.kind === "estimated" ? " is-estimate" : ""}${e ? "" : " is-empty"}`}>{e ? e.place.code : "—"}</b>
+      <span>{e ? townOf(e) : side === "from" ? "Not seen taking off" : "Not known yet"}</span>
+    </div>
+  );
+
+  return (
+    <section className="route" aria-label="Route">
+      <div className="route-ends">
+        {end(from, "from")}
+        {end(to, "to")}
+      </div>
+      {ends?.done !== null && ends?.done !== undefined && (
+        <div className="route-bar" role="progressbar" aria-label="Distance flown" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ends.done * 100)}>
+          <span className="route-flown" style={{ transform: `scaleX(${ends.done})` }} />
+          <span className="route-plane" style={{ left: `${ends.done * 100}%` }} />
+        </div>
+      )}
+      <p className="route-note num">{note}</p>
+      {ends?.contradicts && from?.kind === "seen" && (
+        <p className="route-note route-aside">
+          The schedule lists {ends.contradicts} as the origin. The app saw it leave {from.place.code}.
+        </p>
+      )}
+      {ends?.schedule && (
+        <p className="route-note route-aside">
+          Schedule from{" "}
+          <a href={SOURCES[ends.schedule.source]} target="_blank" rel="noopener noreferrer">
+            {ends.schedule.source}
+          </a>
+        </p>
+      )}
     </section>
   );
 }

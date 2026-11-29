@@ -28,11 +28,11 @@ No accounts, no API keys, no database, no tracking. It is a personal, non-commer
 
 **A contrail forecast that says how sure it is.** A contrail forms when the exhaust mixes through liquid saturation (the Schmidt-Appleman criterion) and lasts when the air is supersaturated over ice. Both tests run on temperature and humidity at three cruise levels for each of the 51 members of the ECMWF ensemble; the share of members that find a lasting contrail at any level is the chance. The model is pinned on purpose: the provider's default blend switches to models that report humidity over liquid water, which reads 30 to 40 points lower at these temperatures and would almost never show a contrail day. A [2025 study of ECMWF forecasts](https://acp.copernicus.org/articles/25/18051/2025/) found that a 97 % humidity threshold catches about 60 % of real cases with about 55 % precision, so the screen says "read this like a chance of rain". The app explains the method in plain words, with a diagram drawn from the same functions, at [/contrails](https://overhead-pied.vercel.app/contrails). [`lib/contrails.ts`](lib/contrails.ts), [`tests/contrails.test.ts`](tests/contrails.test.ts)
 
-**The satellite image says how old it is.** GOES-East pictures reach NASA's open tile service one to two hours after they are taken, and the aircraft drawn on top are live. So the app asks the service which picture is newest, names that picture in every tile address (one frame is one image), and keeps a caption on the map: "2 h 3 min behind the aircraft". The contrail picture arrives in loud false colours that are the altitude ramp's own hues; most of that colour is taken out and the image is dimmed. It is not drawn in full grey: thick cloud and thin ice cloud then both come out dark, and telling them apart is the point. [`lib/satellite.ts`](lib/satellite.ts)
+**The satellite image says how old it is.** GOES-East pictures reach NASA's open tile service one to two hours after they are taken, and the aircraft drawn on top are live. So the app asks the service which picture is newest, takes the newest one whose tiles around home all exist (the service lists a picture before its tiles are there), names that picture in every tile address (one frame is one image), and keeps a caption on the map: "2 h 3 min behind the aircraft". The contrail picture arrives in loud false colours that are the altitude ramp's own hues; most of that colour is taken out and the image is dimmed. It is not drawn in full grey: thick cloud and thin ice cloud then both come out dark, and telling them apart is the point. [`lib/satellite.ts`](lib/satellite.ts)
 
 **The space station is worked out, not looked up.** The server fetches the station's orbital elements a few times a day. The browser propagates them with SGP4 to find every pass over home for five days, the ground track of each, and whether it is visible: for at least 30 seconds of the pass the sky must be past civil twilight and the station still in sunlight. On 2026-11-28 the computed position was within 0.03 degrees of an independent tracker ([wheretheiss.at](https://wheretheiss.at/)). [`lib/iss.ts`](lib/iss.ts), [`lib/sun.ts`](lib/sun.ts)
 
-**Routes are drawn only when they are believable.** A route is a callsign looked up in a schedule database. Flight numbers get reused and flights divert, so the line is drawn only while the aircraft is near the path and not pointed away from the destination, re-checked on every update. Otherwise the panel says so and draws nothing.
+**Each end of a flight says how the app knows it.** A route is a flight number looked up in a schedule, and schedules go stale: on a sample of 24 live flights, one volunteer schedule gave a leg the aircraft was actually on for 5, and two schedules together for 17. So the app asks both, takes every leg (one source knows multi-stop flight numbers), and keeps the leg the aircraft is near and pointed along, re-checked on every update. Then it adds what it saw itself. A track that begins on the ground at an airport, or low and climbing beside one, names the origin as *seen*, with the time. An aircraft that is descending and pointed at an airport within reach gets a destination that is *estimated*, drawn dotted and hollow until it is low, close and lined up. What was seen beats what was scheduled, and a guess never displaces a schedule that fits. [`lib/endpoints.ts`](lib/endpoints.ts), [`tests/endpoints.test.ts`](tests/endpoints.test.ts)
 
 **The design has rules.** One dark theme. Pink means "look here": alerts, home, the line to the destination. Aqua means "this is working": live, focus, switched on. Selection is white brackets, so it never competes with the altitude colours, which run gold to aqua like the sky at dusk. A layer that is switched on (a filter, a station pass, system alerts) carries a small aqua square. A watched aircraft carries a pink diamond, and keeps it in its tag when it is selected. Every colour is an OKLCH token in [`tokens.css`](tokens.css); the map style, the aircraft icons and the charts are all generated from those tokens at runtime. Body text passes WCAG AA. Aircraft, search and every control work from the keyboard (airport cards need a pointer), and the layout is tested from 320 px up. On a phone the alert sits inside the top bar, and the list and the detail sheet take turns, so neither covers the other.
 
@@ -42,7 +42,7 @@ No accounts, no API keys, no database, no tracking. It is a personal, non-commer
 browser                              this app (Next.js on Vercel)              outside
 ───────                              ────────────────────────────              ───────
 poller ── /api/cells/[id] ─────────▶ queue · cache · fallback ───────────────▶ adsb.fi, adsb.lol
-store (dead reckoning, trails)       /api/route/[callsign] ── one at a time ─▶ adsbdb
+store (dead reckoning, trails)       /api/route/[callsign] ── one at a time ─▶ adsbdb, adsb.lol
 MapLibre draw loop                   /api/trail/[hex]   (memory only)
 alerts (one per flight)              /api/contrails ── physics × 51 members ─▶ Open-Meteo (ECMWF)
 SGP4 passes ◀── /api/iss ─────────── orbital elements, cached 6 h ───────────▶ CelesTrak
@@ -58,7 +58,7 @@ lib/                config, geometry, altitude ramp, icons, map style, store, po
 lib/server/         the only server code that calls outside services
                     (the browser itself loads only map tiles and glyphs from OpenFreeMap,
                     and satellite tiles from NASA GIBS)
-tests/              the contrail physics, the flight and mission rules, the sun and the geometry
+tests/              contrail physics, flight and mission rules, origins and destinations, sun, geometry
 tokens.css          every colour and face, and the type and spacing scale
 ```
 
@@ -80,7 +80,7 @@ Then open http://localhost:4317.
 | --- | --- |
 | `npm run dev` | Development server on port 4317 |
 | `npm run build` then `npm start` | Production build, same port |
-| `npm test` | Unit tests: contrail physics, the flight and mission rules, sun geometry, distances |
+| `npm test` | Unit tests: contrail physics, flight and mission rules, origins and destinations, sun geometry, distances |
 | `npm run typecheck` | TypeScript, strict, no emit |
 | `npm run airports` | Rebuild `public/data/airports.geojson` from OurAirports |
 | `npm run watchlist` | Rebuild `lib/watchFleet.ts` from the open aircraft database |
@@ -93,7 +93,7 @@ To make it about somewhere else, start in `lib/config.ts`: the home point and it
 | --- | --- | --- |
 | Aircraft positions | [adsb.fi](https://adsb.fi/) open data API | Personal, non-commercial use. Credit and a link. One request per second. |
 | Fallback positions | [adsb.lol](https://adsb.lol/) | Used only when adsb.fi fails, under a budget of 400 requests a day per server instance. |
-| Scheduled routes | [adsbdb](https://www.adsbdb.com/) | Looked up only for the aircraft you select. |
+| Scheduled routes | [adsbdb](https://www.adsbdb.com/) and the [adsb.lol route data](https://github.com/adsblol/vrs-standing-data) (CC0) | Looked up only for the aircraft you select, and only for a callsign the server can see on the air. |
 | Upper-air forecast | [Open-Meteo](https://open-meteo.com/) ensemble API, ECMWF IFS | Non-commercial use, CC BY 4.0. One request every three hours per server instance. |
 | Space station orbit | [CelesTrak](https://celestrak.org/) | One request every six hours per server instance; a failure is not retried for ten minutes. |
 | Satellite images | [NASA GIBS](https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api) (GOES-East) | Free and open. Credit on the map while the layer is on. |
@@ -114,7 +114,7 @@ Positions come from hobbyists with antennas. Coverage is good over land and thin
 - **What a flight is spraying is an inference.** It comes from the time of day and the kind of aircraft, with the products each agency listed on 2026-11-28. Only the agency's notice is authoritative.
 - **The contrail forecast is one point.** It reads the air over home, not along each flight path, and it cannot tell new contrail cirrus from natural cirrus that is already there.
 - **The satellite image is late and coarse.** It is one to two hours old and about 1 km a pixel. A new contrail is too thin to show, and natural cirrus looks the same as an old one.
-- **Routes are a best guess**, and private flights do not publish one.
+- **Origins and destinations are labelled, not guaranteed.** A scheduled end can still be a stale flight number that happens to fit. A seen origin needs the app or its server to have been watching at take-off. An estimated destination is a guess and says so.
 - **Not every aircraft is here.** One that does not broadcast its position, or is out of range of every receiver, does not appear.
 - **Times are Venice time**, labelled with the zone, wherever you are.
 - **No schedules.** Gates, delays and arrival boards are commercial data.
