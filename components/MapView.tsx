@@ -1,18 +1,19 @@
 "use client";
 
 import * as maplibregl from "maplibre-gl";
-import type { GeoJSONSource, Map as MlMap, MapGeoJSONFeature } from "maplibre-gl";
+import type { GeoJSONSource, Map as MlMap, MapGeoJSONFeature, RasterTileSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { BANDS, bandOf, readRamp, toRgb, type Ramp } from "@/lib/altitude";
 import { groupOf, labelOf, shapeOf, type Group, type Shape } from "@/lib/classify";
 import { HOME, INITIAL_VIEW, REGION_BOUNDS } from "@/lib/config";
 import type { IssPass } from "@/lib/iss";
+import { SAT_ATTRIBUTION, SAT_LAYERS, SAT_PAINT, satTiles, type SatKey } from "@/lib/satellite";
 import { isWatched } from "@/lib/watch";
 import { fmtAltShort, trendOf } from "@/lib/format";
 import { greatCircle } from "@/lib/geo";
 import { BRACKETS, ICON_PIXEL_RATIO, iconId, renderBrackets, renderIcon } from "@/lib/icons";
-import { AIRCRAFT_LAYERS, AIRPORT_LAYERS, WATCH_ICON, buildStyle, readPalette } from "@/lib/mapStyle";
+import { AIRCRAFT_LAYERS, AIRPORT_LAYERS, COAST, HALO_LAYERS, ROAD_LAYERS, WATCH_ICON, buildStyle, readPalette } from "@/lib/mapStyle";
 import { store } from "@/lib/store";
 import type { FlightRoute } from "@/lib/types";
 
@@ -43,11 +44,14 @@ type Props = {
   /** The space station pass whose ground track is drawn, and the station itself while it is over the map. */
   pass: IssPass | null;
   station: [number, number] | null;
+  /** The satellite picture under the map's lines and labels, if one is switched on. */
+  satellite: { key: SatKey; takenAt: number } | null;
   /** Space taken by the docked panels, so "centre" means the centre of the visible map. */
   padding: { top: number; left: number; right: number; bottom: number };
   onSelect: (hex: string | null) => void;
   onBounds: (b: Bounds) => void;
   onInView: (count: number) => void;
+  onZoom: (zoom: number) => void;
   onUserMove: () => void;
 };
 
@@ -178,6 +182,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
       live.current.onBounds({ west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() });
     };
     map.on("moveend", reportBounds);
+    map.on("zoomend", () => live.current.onZoom(map.getZoom()));
     map.on("load", reportBounds);
     map.on("dragstart", () => live.current.onUserMove());
 
@@ -464,6 +469,43 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
     if (map.getSource("iss")) apply();
     else map.once("load", apply);
   }, [props.pass, props.station]);
+
+  /* The satellite picture: a raster layer over land and water, under every line, label and aircraft. */
+  const satHalos = useRef(new Map<string, number>());
+  const satKey = props.satellite?.key;
+  const satTime = props.satellite?.takenAt;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const halos = satHalos.current;
+    const apply = () => {
+      const source = map.getSource("sat") as RasterTileSource | undefined;
+      const on = Boolean(satKey && satTime);
+      // The map's own dressing changes with the picture: no roads, a firmer coast, wider halos.
+      for (const id of ROAD_LAYERS) map.setLayoutProperty(id, "visibility", on ? "none" : "visible");
+      map.setPaintProperty(COAST, "line-width", on ? 1.1 : 0.7);
+      for (const id of HALO_LAYERS) {
+        if (!halos.has(id)) halos.set(id, map.getPaintProperty(id, "text-halo-width") as number);
+        map.setPaintProperty(id, "text-halo-width", on ? 2 : halos.get(id));
+      }
+      if (!satKey || !satTime) {
+        if (map.getLayer("sat")) map.removeLayer("sat");
+        if (source) map.removeSource("sat");
+        return;
+      }
+      const tiles = [satTiles(satKey, satTime)];
+      if (source) source.setTiles(tiles);
+      else {
+        map.addSource("sat", { type: "raster", tiles, tileSize: 256, maxzoom: SAT_LAYERS[satKey].maxzoom, attribution: SAT_ATTRIBUTION });
+        map.addLayer({ id: "sat", type: "raster", source: "sat" }, COAST);
+      }
+      const paint = SAT_PAINT[satKey];
+      for (const name of Object.keys(paint) as (keyof typeof paint)[]) map.setPaintProperty("sat", name, paint[name]);
+    };
+    // The viewer's choice is restored before the style has loaded.
+    if (map.getLayer(COAST)) apply();
+    else map.once("load", apply);
+  }, [satKey, satTime]);
 
   /* Anything that changes what the route overlay should show. */
   useEffect(() => {

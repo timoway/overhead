@@ -11,12 +11,14 @@ import { useMediaQuery } from "@/lib/hooks";
 import { cellOf, startPolling, type Box } from "@/lib/poller";
 import { store } from "@/lib/store";
 import type { IssPass } from "@/lib/iss";
-import { useContrails, useIss } from "@/lib/useSky";
+import { SAT_KEYS, type SatKey } from "@/lib/satellite";
+import { useContrails, useIss, useSatellite } from "@/lib/useSky";
 import { PASS_SOON_MS } from "./Sky";
 import { useStoreVersion } from "@/lib/useStore";
 import type { Aircraft, FlightRoute, RoutePayload, TrailPayload } from "@/lib/types";
 import { Alerts } from "./Alerts";
 import { Console, type Notify } from "./Console";
+import { SatCaption } from "./SatCaption";
 import { DetailPanel, type RouteState } from "./DetailPanel";
 import { HomeGlyph, MinusGlyph, PlusGlyph } from "./Glyphs";
 import type { MapHandle } from "./MapView";
@@ -25,6 +27,7 @@ const MapView = dynamic(() => import("./MapView"), { ssr: false });
 
 const HIDDEN_KEY = "overhead-hidden";
 const NOTIFY_KEY = "overhead-notify";
+const SAT_KEY = "overhead-sat";
 const MAX_ALERTS = 3;
 
 /**
@@ -62,6 +65,21 @@ export default function Tracker() {
   const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; route: FlightRoute | null } | null>(null);
   const contrails = useContrails();
   const iss = useIss();
+  /** Which satellite picture is under the map, if any. */
+  const [sat, setSat] = useState<SatKey | null>(null);
+  const [zoom, setZoom] = useState(0);
+  const satTimes = useSatellite(sat !== null);
+  // undefined while the times are being looked up; null when the service has no picture.
+  const satTaken = sat ? (satTimes ? satTimes[sat] : undefined) : undefined;
+  const chooseSat = (next: SatKey | null) => {
+    setSat(next);
+    try {
+      if (next) localStorage.setItem(SAT_KEY, next);
+      else localStorage.removeItem(SAT_KEY);
+    } catch {
+      /* private mode */
+    }
+  };
   /**
    * The pass whose ground track is drawn. Until the viewer chooses, that is the next pass, and only
    * when it is close: a dotted line across the state for something hours away is noise.
@@ -88,6 +106,12 @@ export default function Tracker() {
       if (Array.isArray(raw)) setHidden(new Set(raw));
     } catch {
       /* first visit */
+    }
+    try {
+      const savedSat = localStorage.getItem(SAT_KEY);
+      if (SAT_KEYS.includes(savedSat as SatKey)) setSat(savedSat as SatKey);
+    } catch {
+      /* private mode */
     }
     if (!("Notification" in window)) setNotify("unsupported");
     else if (Notification.permission === "denied") setNotify("blocked");
@@ -335,6 +359,8 @@ export default function Tracker() {
           setFollow(false);
           map.current?.overview(p.peakAt[0], p.peakAt[1]);
         }}
+        sat={sat}
+        onSat={chooseSat}
         onPick={(hex) => select(hex, true)}
         onToggleGroup={toggleGroup}
         onToggleNotify={toggleNotify}
@@ -366,14 +392,18 @@ export default function Tracker() {
         route={drawnRoute}
         pass={pass}
         station={iss?.now ?? null}
+        satellite={sat && satTaken ? { key: sat, takenAt: satTaken } : null}
         padding={padding}
         onSelect={(hex) => select(hex)}
         onBounds={(b) => {
           box.current = b;
         }}
         onInView={setInView}
+        onZoom={setZoom}
         onUserMove={() => setFollow(false)}
       />
+
+      {sat && <SatCaption view={sat} takenAt={satTaken} zoom={zoom} onOff={() => chooseSat(null)} />}
 
       {selected && (
         <DetailPanel

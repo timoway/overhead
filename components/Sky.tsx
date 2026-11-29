@@ -50,7 +50,7 @@ const flightLevels = (indexes: number[]) => indexes.map((i) => `FL${LEVELS[i]?.f
  * Will contrails last today? One line per day, a 48-hour strip, and how much traffic is
  * at the humid levels right now.
  */
-export function ContrailOutlook({ data, compact }: { data: ContrailPayload; compact: boolean }) {
+export function ContrailOutlook({ data, compact, satOn, onSat }: { data: ContrailPayload; compact: boolean; satOn: boolean; onSat: () => void }) {
   const now = useNow(60_000);
   const version = useStoreVersion();
 
@@ -147,6 +147,15 @@ export function ContrailOutlook({ data, compact }: { data: ContrailPayload; comp
         ) : null}
         Next 48 hours, in {HOME.short} time ({zone(now)}). Read this like a chance of rain.{" "}
         <Link href="/contrails">How this is worked out</Link>
+      </p>
+      <p className="sky-note">
+        {satOn ? (
+          "Satellite image is on."
+        ) : (
+          <button type="button" className="link-btn" onClick={onSat}>
+            Check it on the satellite image
+          </button>
+        )}
       </p>
     </Fold>
   );

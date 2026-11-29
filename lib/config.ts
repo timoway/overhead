@@ -51,4 +51,5 @@ export const CREDITS = {
   airports: { label: "OurAirports", href: "https://ourairports.com/" },
   weather: { label: "Open-Meteo", href: "https://open-meteo.com/" },
   orbits: { label: "CelesTrak", href: "https://celestrak.org/" },
+  satellite: { label: "NASA GIBS / ESDIS", href: "https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" },
 } as const;

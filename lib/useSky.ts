@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { REGION_BOUNDS } from "@/lib/config";
 import type { ContrailPayload } from "@/lib/contrails";
 import type { IssPass, Orbit } from "@/lib/iss";
+import type { SatPayload } from "@/lib/satellite";
 import type { IssPayload } from "@/lib/server/iss";
 
 const RETRY_MS = 60_000;
@@ -90,4 +91,29 @@ export function useIss(): Iss | null {
   }, [orbit]);
 
   return iss;
+}
+
+/** When the newest satellite pictures were taken. Asked only while a picture is on the map. */
+export function useSatellite(on: boolean): SatPayload | null {
+  const [times, setTimes] = useState<SatPayload | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const run = async () => {
+      try {
+        const res = await fetch("/api/satellite");
+        if (res.ok && !stopped) setTimes((await res.json()) as SatPayload);
+      } catch {
+        /* Keep the picture already on the map. */
+      }
+      if (!stopped) timer = setTimeout(run, 5 * 60_000);
+    };
+    void run();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [on]);
+  return times;
 }

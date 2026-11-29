@@ -89,6 +89,11 @@ function rings(): FC {
 const EMPTY: FC = { type: "FeatureCollection", features: [] };
 
 export const AIRCRAFT_LAYERS = ["ac-ground", "ac-air"] as const;
+/** The lowest layer that stays on top of a satellite picture. */
+export const COAST = "coast";
+/** Roads mean nothing over a cloud field, and labels need a wider halo there. */
+export const ROAD_LAYERS = ["road-minor", "road-major"] as const;
+export const HALO_LAYERS = ["place-town", "place-city", "place-state", "airport-small-label", "airport-medium-label", "airport-large-label", "ac-air"] as const;
 /** Image id of the brackets drawn around a watched aircraft. */
 export const WATCH_ICON = "ac-watch";
 export const AIRPORT_LAYERS = ["airport-large", "airport-medium", "airport-small"] as const;
@@ -176,8 +181,7 @@ export function buildStyle(c: Palette): StyleSpecification {
       source: "osm",
       "source-layer": "water",
       filter: ["!=", ["get", "brunnel"], "tunnel"],
-      // The outline is the coast: one thin line where the land stops.
-      paint: { "fill-color": c["--map-water"], "fill-outline-color": c["--map-water-line"] },
+      paint: { "fill-color": c["--map-water"] },
     },
     {
       id: "waterway",
@@ -189,6 +193,15 @@ export function buildStyle(c: Palette): StyleSpecification {
         "line-color": c["--map-water-line"],
         "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.4, 13, 1.6],
       },
+    },
+    // The coast: one thin line where the land stops. A satellite picture goes directly under it.
+    {
+      id: COAST,
+      type: "line",
+      source: "osm",
+      "source-layer": "water",
+      filter: ["!=", ["get", "brunnel"], "tunnel"],
+      paint: { "line-color": c["--map-water-line"], "line-width": 0.7 },
     },
     {
       id: "graticule-minor",

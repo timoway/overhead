@@ -229,6 +229,28 @@ export default function ContrailsPage() {
         <h2>The forecast for this hour</h2>
         <ContrailNow />
 
+        <h2>Check it against the sky</h2>
+        <p>
+          The map can show a satellite image under the aircraft. In the list, under Show, choose <b>Contrail view</b>.
+        </p>
+        <ul className="page-list">
+          <li>
+            <b>Thin ice cloud shows dark.</b> A straight dark line is likely a contrail that has spread.
+          </li>
+          <li>
+            <b>The image is one to two hours behind the aircraft drawn on it.</b> The aircraft that made a line has
+            gone, and the wind has moved the line.
+          </li>
+          <li>
+            <b>A new contrail is narrower than one pixel.</b> Only contrails that have lasted half an hour or more
+            show. So “likely” in the forecast and nothing in the image can both be right.
+          </li>
+          <li>
+            <b>Natural cirrus is thin ice cloud too.</b> The image cannot tell the two apart. Shape can: contrails are
+            straight.
+          </li>
+        </ul>
+
         <h2>What it cannot tell you</h2>
         <ul className="page-list">
           <li>
@@ -243,6 +265,10 @@ export default function ContrailsPage() {
           <li>
             <b>It cannot say how thick.</b> The forecast humidity stops at 100 %, so slightly and strongly humid air
             look the same.
+          </li>
+          <li>
+            <b>The satellite image is a check on the forecast, not a part of it.</b> The chance comes from the weather
+            model alone.
           </li>
           <li>
             <b>It cannot see cloud that is already there.</b> A layer humid enough for lasting contrails may already
@@ -265,6 +291,10 @@ export default function ContrailsPage() {
           </li>
           <li>
             <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from the ECMWF IFS ensemble.
+          </li>
+          <li>
+            Satellite images from <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api">NASA GIBS</a>,
+            taken by GOES-East.
           </li>
           <li>
             The code: <a href="https://github.com/timoway/overhead/blob/main/lib/contrails.ts">lib/contrails.ts</a> and

@@ -31,7 +31,7 @@
   "browserslist": [
     "chrome >= 111",
     "edge >= 111",
-    "firefox >= 113",
+    "firefox >= 121",
     "safari >= 16.4"
   ],
   "engines": {

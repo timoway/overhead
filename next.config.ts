@@ -3,17 +3,17 @@ import type { NextConfig } from "next";
 const dev = process.env.NODE_ENV !== "production";
 
 /**
- * The page loads code only from itself and map data only from OpenFreeMap; everything else
- * goes through this app's own routes. Next.js writes small inline scripts into every page,
+ * The page loads code only from itself, map data from OpenFreeMap and satellite pictures from
+ * NASA; everything else goes through this app's own routes. Next.js writes small inline scripts into every page,
  * which is why script-src allows them.
  */
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://gibs.earthdata.nasa.gov",
   "font-src 'self'",
-  `connect-src 'self' https://tiles.openfreemap.org${dev ? " ws:" : ""}`,
+  `connect-src 'self' https://tiles.openfreemap.org https://gibs.earthdata.nasa.gov${dev ? " ws:" : ""}`,
   "worker-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
