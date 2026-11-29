@@ -120,6 +120,8 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
       }
       map.fitBounds(routeBounds.current, {
         padding: { top, bottom, left: p.left + 56, right: p.right + 56 },
+        // Without this the padding is added to what an earlier move left on the map, and the fit can be refused.
+        absolutePadding: true,
         duration: 900,
         maxZoom: 9,
       });
