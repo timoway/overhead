@@ -58,7 +58,7 @@ lib/                config, geometry, altitude ramp, icons, map style, store, po
 lib/server/         the only server code that calls outside services
                     (the browser itself loads only map tiles and glyphs from OpenFreeMap,
                     and satellite tiles from NASA GIBS)
-tests/              contrail physics, flight and mission rules, origins and destinations, sun, geometry
+tests/              contrail physics, flight and mission rules, origins and destinations, tracks, sun, geometry
 tokens.css          every colour and face, and the type and spacing scale
 ```
 
@@ -80,7 +80,7 @@ Then open http://localhost:4317.
 | --- | --- |
 | `npm run dev` | Development server on port 4317 |
 | `npm run build` then `npm start` | Production build, same port |
-| `npm test` | Unit tests: contrail physics, flight and mission rules, origins and destinations, sun geometry, distances |
+| `npm test` | Unit tests: contrail physics, flight and mission rules, origins and destinations, tracks, sun geometry, distances |
 | `npm run typecheck` | TypeScript, strict, no emit |
 | `npm run airports` | Rebuild `public/data/airports.geojson` from OurAirports |
 | `npm run watchlist` | Rebuild `lib/watchFleet.ts` from the open aircraft database |
@@ -108,7 +108,7 @@ Positions come from hobbyists with antennas. Coverage is good over land and thin
 
 ## Known limits
 
-- **Track history is what someone watched.** The browser and each server instance keep about 45 minutes per aircraft, in memory. Nothing is written to disk. A track survives a gap in coverage, but it starts when a viewer opens the app.
+- **Track history is what someone watched.** The browser and each server instance keep about 45 minutes per aircraft, in memory. Nothing is written to disk. A track survives a gap in coverage, but it starts when a viewer opens the app. A stretch nobody recorded is drawn as a row of muted dots between the positions on either side, never as a solid line. [`lib/trail.ts`](lib/trail.ts), [`tests/trail.test.ts`](tests/trail.test.ts)
 - **Alerts need the app open.** A desktop browser window in the background still checks once a minute. There is no push to a closed app, and phone browsers that only allow notifications from a service worker show alerts inside the app only.
 - **The watch list is what the registry says, plus what was traced by hand.** It finds aircraft registered to a mosquito control district. Two counties needed more: Hillsborough registers its helicopters to the county commission, and Sarasota hires a contractor, whose three known aircraft were matched to the county's published missions. Another aircraft from that contractor's fleet would be missed.
 - **What a flight is spraying is an inference.** It comes from the time of day and the kind of aircraft, with the products each agency listed on 2026-11-28. Only the agency's notice is authoritative.

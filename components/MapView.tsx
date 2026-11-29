@@ -15,6 +15,7 @@ import { greatCircle } from "@/lib/geo";
 import { BRACKETS, ICON_PIXEL_RATIO, iconId, renderBrackets, renderIcon } from "@/lib/icons";
 import { AIRCRAFT_LAYERS, AIRPORT_LAYERS, COAST, HALO_LAYERS, ROAD_LAYERS, WATCH_ICON, buildStyle, readPalette } from "@/lib/mapStyle";
 import { store } from "@/lib/store";
+import { trailPieces } from "@/lib/trail";
 import type { Ends } from "@/lib/endpoints";
 
 maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
@@ -69,7 +70,6 @@ type Props = {
 };
 
 const SHAPES: Shape[] = ["airliner", "heavy", "bizjet", "light", "heli", "dart"];
-const TRAIL_GAP_S = 300;
 
 const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
   const container = useRef<HTMLDivElement>(null);
@@ -375,36 +375,15 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
       }
       const bounds = new maplibregl.LngLatBounds(here, here);
 
-      let run: [number, number][] = [];
-      let runBand = -1;
-      let prevT = 0;
-      const flush = () => {
-        if (run.length > 1) {
-          features.push({
-            type: "Feature",
-            properties: { kind: "trail", color: trailColor(runBand) },
-            geometry: { type: "LineString", coordinates: run },
-          });
-        }
-      };
-      for (const [t, lat, lon, alt] of pts) {
-        const band = bandOf(alt < 0 ? null : alt, alt === -1);
-        const gap = prevT !== 0 && t - prevT > TRAIL_GAP_S;
-        if (gap) {
-          flush();
-          run = [];
-        } else if (band !== runBand && run.length) {
-          const joint = run[run.length - 1];
-          flush();
-          run = joint ? [joint] : [];
-        }
-        runBand = band;
-        run.push([lon, lat]);
-        bounds.extend([lon, lat]);
-        prevT = t;
+      // A stretch nobody recorded is joined by a dotted line, so the path has no hole and claims no more than it knows.
+      for (const piece of trailPieces(pts, a ? here : undefined)) {
+        for (const p of piece.line) bounds.extend(p);
+        features.push({
+          type: "Feature",
+          properties: piece.kind === "gap" ? { kind: "gap" } : { kind: "trail", color: trailColor(piece.band) },
+          geometry: { type: "LineString", coordinates: piece.line },
+        });
       }
-      if (a) run.push(here);
-      flush();
 
       // Great circles to far airports can wrap; keep them on the aircraft's side of the map.
       const shift = (line: [number, number][], anchorLon: number, anchorIndex: number) => {

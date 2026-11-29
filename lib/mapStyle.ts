@@ -474,6 +474,24 @@ export function buildStyle(c: Palette): StyleSpecification {
       layout: { "line-cap": "round" },
       paint: { "line-color": c["--color-accent"], "line-width": 1.8, "line-dasharray": [0.4, 2.6], "line-opacity": 0.8 },
     },
+    // A stretch of the track nobody recorded: muted dots, each on a dark dot so the row holds over pale cloud.
+    // A dash is measured in line widths, so the two rows get one spacing: 5 × 1.32 = 2.2 × 3.
+    {
+      id: "trail-gap-casing",
+      type: "line",
+      source: "route",
+      filter: ["==", ["get", "kind"], "gap"],
+      layout: { "line-cap": "round" },
+      paint: { "line-color": c["--map-halo"], "line-width": 5, "line-dasharray": [0.02, 1.3] },
+    },
+    {
+      id: "trail-gap",
+      type: "line",
+      source: "route",
+      filter: ["==", ["get", "kind"], "gap"],
+      layout: { "line-cap": "round" },
+      paint: { "line-color": c["--color-muted"], "line-width": 2.2, "line-dasharray": [0.05, 2.95] },
+    },
     {
       id: "trail-casing",
       type: "line",

@@ -1,4 +1,5 @@
 import { destination } from "@/lib/geo";
+import { mergeTrails } from "@/lib/trail";
 import type { Aircraft, CellPayload, TrailPoint } from "@/lib/types";
 
 /**
@@ -128,15 +129,12 @@ export const store = {
     return out;
   },
 
-  /** Merge server-side history (older points) in front of what the browser has seen itself. */
+  /** Merge the server's history into what the browser has seen itself: older points, and any hole. */
   backfill(hex: string, pts: TrailPoint[]) {
-    if (!pts.length) return;
     const mine = store.trail(hex);
-    const firstMine = mine[0]?.[0] ?? Number.POSITIVE_INFINITY;
-    const older = pts.filter((p) => p[0] < firstMine - 2);
-    if (!older.length) return;
-    const merged = [...older, ...mine].slice(-TRAIL_MAX);
-    trails.set(hex, merged.flat());
+    const merged = mergeTrails(mine, pts);
+    if (merged.length === mine.length) return;
+    trails.set(hex, merged.slice(-TRAIL_MAX).flat());
     emit();
   },
 };
