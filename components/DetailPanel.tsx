@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ALT_STOPS, type Ramp } from "@/lib/altitude";
 import { MISSIONS, agencyOf } from "@/lib/agencies";
 import { isHelicopter, labelOf, shapeOf } from "@/lib/classify";
-import { HOME } from "@/lib/config";
+import { CREDITS, HOME } from "@/lib/config";
 import {
   fmtAge,
   fmtAlt,
@@ -223,6 +223,14 @@ export function DetailPanel({ hex, ramp, ends, lookup, follow, onFollow, onFitRo
           </svg>
           <figcaption className="num">
             Altitude, last {fmtDuration(profile.minutes)} · peak {fmtInt(profile.top)} ft
+            {store.hasEarlier(hex) && (
+              <>
+                {" · "}earlier track from{" "}
+                <a href={CREDITS.history.href} target="_blank" rel="noopener noreferrer">
+                  {CREDITS.history.label}
+                </a>
+              </>
+            )}
           </figcaption>
         </figure>
       )}

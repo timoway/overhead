@@ -19,12 +19,15 @@ export async function GET(req: Request, ctx: { params: Promise<{ hex: string }> 
     return Response.json({ error: "Bad request" }, { status: 400, headers: { "cache-control": "no-store" } });
   }
   let pts = getTrail(hex);
+  let history = false;
   // A "~" address is not a real aircraft address; OpenSky cannot know it.
   if (cell && !hex.startsWith("~")) {
     const inRange = await getCell(cell).then(({ ac }) => ac.some((a) => a.hex === hex), () => false);
-    if (inRange) pts = mergeTrails(pts, await flightHistory(hex));
+    const earlier = inRange ? await flightHistory(hex) : [];
+    history = earlier.length > 0;
+    if (history) pts = mergeTrails(pts, earlier);
   }
-  const body: TrailPayload = { pts };
-  // Shared for two minutes: the browser records the newest part itself, and OpenSky is asked less.
-  return Response.json(body, { headers: { "cache-control": "public, max-age=0, s-maxage=120" } });
+  const body: TrailPayload = { pts, history };
+  // With history, shared for two minutes: the browser records the newest part itself, and OpenSky is asked less.
+  return Response.json(body, { headers: { "cache-control": history ? "public, max-age=0, s-maxage=120" : "no-store" } });
 }

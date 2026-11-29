@@ -365,10 +365,6 @@ export function Console({
               <a href={CREDITS.routesToo.href} target="_blank" rel="noopener noreferrer">
                 {CREDITS.routesToo.label}
               </a>
-              . The earlier part of a selected flight from{" "}
-              <a href={CREDITS.history.href} target="_blank" rel="noopener noreferrer">
-                {CREDITS.history.label}
-              </a>
               . Airports from{" "}
               <a href={CREDITS.airports.href} target="_blank" rel="noopener noreferrer">
                 {CREDITS.airports.label}

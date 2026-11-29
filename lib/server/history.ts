@@ -10,8 +10,12 @@ import type { TrailPoint } from "@/lib/types";
  * heard the rest. Its track is a list of waypoints from the take-off to now.
  *
  * An anonymous caller gets about a hundred tracks a day. So: one request per aircraft per
- * ten minutes, one request at a time, and when OpenSky says "enough" nothing more is asked
- * for an hour. The app then draws what it recorded itself, as it did before.
+ * ten minutes, one request at a time, and when OpenSky says "enough" or does not answer,
+ * nothing more is asked for an hour. The app then draws what it recorded itself.
+ *
+ * OpenSky does not answer cloud hosts at all: from Vercel every request timed out, in every
+ * region (checked Sunday 2026-11-29). So a deployment there does not ask, and this works
+ * where the server runs on an ordinary connection, such as `npm start` at home.
  */
 
 const FRESH_MS = 10 * 60_000;
@@ -20,8 +24,16 @@ const GAP_MS = 1000;
 const REST_MS = 60 * 60_000;
 const FEET = 3.28084;
 
+const REACHABLE = !process.env.VERCEL;
+
 let line: Promise<unknown> = Promise.resolve();
 let restUntil = 0;
+
+function rest(why: string): TrailPoint[] {
+  restUntil = Date.now() + REST_MS;
+  console.warn(`[history] OpenSky ${why}; no flight history for an hour`);
+  return [];
+}
 
 type Waypoint = [time: number, lat: number | null, lon: number | null, baroM: number | null, track: number | null, onGround: boolean];
 
@@ -31,14 +43,11 @@ async function ask(hex: string): Promise<TrailPoint[]> {
     headers: { "user-agent": USER_AGENT, accept: "application/json" },
     signal: AbortSignal.timeout(8000),
     cache: "no-store",
-  });
+  }).catch(() => null);
+  if (!res) return rest("did not answer");
   // Not an aircraft OpenSky is hearing right now.
   if (res.status === 404) return [];
-  if (res.status === 429 || res.status === 403) {
-    restUntil = Date.now() + REST_MS;
-    console.warn(`[history] OpenSky answered ${res.status}; no flight history for an hour`);
-    return [];
-  }
+  if (res.status === 429 || res.status === 403) return rest(`answered ${res.status}`);
   if (!res.ok) throw new Error(`OpenSky answered ${res.status}`);
   const body = (await res.json()) as { path?: Waypoint[] };
   const pts: TrailPoint[] = [];
@@ -51,6 +60,7 @@ async function ask(hex: string): Promise<TrailPoint[]> {
 
 /** Never throws: no history is an ordinary answer. */
 export function flightHistory(hex: string): Promise<TrailPoint[]> {
+  if (!REACHABLE) return Promise.resolve([]);
   return cached(`history:${hex}`, FRESH_MS, KEEP_MS, () => {
     const mine = line.then(() => ask(hex));
     line = mine.then(

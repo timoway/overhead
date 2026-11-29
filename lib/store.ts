@@ -32,7 +32,7 @@ const aircraft = new Map<string, Aircraft>();
  * The server's history of the one aircraft last asked about. It is kept apart from the rolling
  * trail below, which holds under an hour: a whole flight would be pushed out of it point by point.
  */
-let history: { hex: string; pts: TrailPoint[] } | null = null;
+let history: { hex: string; pts: TrailPoint[]; earlier: boolean } | null = null;
 /** hex → flat [tSec, lat, lon, alt, tSec, lat, lon, alt, …] */
 const trails = new Map<string, number[]>();
 const listeners = new Set<Listener>();
@@ -135,11 +135,14 @@ export const store = {
   },
 
   /** The server's history of one flight: its earlier part, and any hole in what this tab recorded. */
-  backfill(hex: string, pts: TrailPoint[]) {
+  backfill(hex: string, pts: TrailPoint[], earlier = false) {
     if (!pts.length) return;
-    history = { hex, pts };
+    history = { hex, pts, earlier };
     emit();
   },
+
+  /** True when this aircraft's track reaches back before the app's own record, by way of OpenSky. */
+  hasEarlier: (hex: string) => history?.hex === hex && history.earlier,
 };
 
 function pushTrail(a: Aircraft) {

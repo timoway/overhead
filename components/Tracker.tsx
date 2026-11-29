@@ -224,7 +224,7 @@ export default function Tracker() {
       fetch(`/api/trail/${selected}?cell=${cell?.id ?? ""}`)
         .then((r) => (r.ok ? (r.json() as Promise<TrailPayload>) : null))
         .then((body) => {
-          if (!cancelled && body) store.backfill(selected, body.pts);
+          if (!cancelled && body) store.backfill(selected, body.pts, body.history);
         })
         .catch(() => {
           /* The browser's own trail still draws. */

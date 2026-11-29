@@ -69,4 +69,5 @@ export type RoutePayload = { routes: FlightRoute[] };
 
 /** [epoch seconds, lat, lon, altitude ft (-1 = on ground, -9999 = unknown)] */
 export type TrailPoint = [number, number, number, number];
-export type TrailPayload = { pts: TrailPoint[] };
+/** `history`: the points include the earlier part of the flight, from OpenSky. */
+export type TrailPayload = { pts: TrailPoint[]; history?: boolean };
