@@ -1264,8 +1264,9 @@ a:hover {
 
 .route-code.is-estimate {
   justify-self: start;
+  padding-bottom: 2px;
   color: var(--color-muted);
-  border-bottom: var(--rule-hair) dotted var(--color-rule-strong);
+  border-bottom: 1.5px dotted var(--color-muted);
 }
 
 .route-end-to .route-code.is-estimate {
@@ -2030,13 +2031,20 @@ a:hover {
     display: none;
   }
 
+  /* One row, as wide as its words, at the left: the selected aircraft is in the middle. */
   .has-detail .sat-caption {
-    grid-template-columns: minmax(0, 1fr) auto;
+    right: auto;
+    grid-template-columns: auto auto;
     padding-block: 0;
   }
 
+  .has-detail .sat-caption-note {
+    grid-row: 1;
+  }
+
   .has-detail .sat-caption .icon-btn {
-    grid-row: auto;
+    grid-column: 2;
+    grid-row: 1;
   }
 
   .app:has(.console-toggle[aria-expanded="true"]) .sat-caption {
