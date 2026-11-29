@@ -12,6 +12,8 @@ The aircraft a volunteer receiver network can hear, coloured by altitude and mov
 - **Will today's contrails last?** A forecast of persistent contrails from a 51-member weather ensemble.
 - **When is the space station next overhead?** The next pass you can see, and the next pass of any kind. Pick one to draw its ground track on the map; a pass less than three hours away draws itself.
 
+And one way to check the contrail answer: a satellite image under the aircraft, where a contrail that has spread shows as a dark line.
+
 No accounts, no API keys, no database, no tracking. It is a personal, non-commercial project; the data licences below allow nothing else.
 
 ## What is interesting in here
@@ -25,6 +27,8 @@ No accounts, no API keys, no database, no tracking. It is a personal, non-commer
 **It says what a spray flight is probably doing, and how it knows.** Nobody publishes which product is on which aircraft. But the two kinds of treatment do not overlap: larvicide goes onto standing water from a helicopter in daylight, and adulticide is sprayed as a mist after sunset, when adult mosquitoes fly. So the app reads the Sun's height where the aircraft is and the kind of aircraft, says "probably", quotes what that agency itself lists for such a flight, and links the agency's own notice for today. A fixed-wing aircraft in daylight gets "purpose not clear". [`lib/mission.ts`](lib/mission.ts), [`lib/agencies.ts`](lib/agencies.ts)
 
 **A contrail forecast that says how sure it is.** A contrail forms when the exhaust mixes through liquid saturation (the Schmidt-Appleman criterion) and lasts when the air is supersaturated over ice. Both tests run on temperature and humidity at three cruise levels for each of the 51 members of the ECMWF ensemble; the share of members that find a lasting contrail at any level is the chance. The model is pinned on purpose: the provider's default blend switches to models that report humidity over liquid water, which reads 30 to 40 points lower at these temperatures and would almost never show a contrail day. A [2025 study of ECMWF forecasts](https://acp.copernicus.org/articles/25/18051/2025/) found that a 97 % humidity threshold catches about 60 % of real cases with about 55 % precision, so the screen says "read this like a chance of rain". The app explains the method in plain words, with a diagram drawn from the same functions, at [/contrails](https://overhead-pied.vercel.app/contrails). [`lib/contrails.ts`](lib/contrails.ts), [`tests/contrails.test.ts`](tests/contrails.test.ts)
+
+**The satellite image says how old it is.** GOES-East pictures reach NASA's open tile service one to two hours after they are taken, and the aircraft drawn on top are live. So the app asks the service which picture is newest, names that picture in every tile address (one frame is one image), and keeps a caption on the map: "2 h 3 min behind the aircraft". The contrail picture arrives in loud false colours that are the altitude ramp's own hues; it is drawn in grey, because what matters in it is dark against light. [`lib/satellite.ts`](lib/satellite.ts)
 
 **The space station is worked out, not looked up.** The server fetches the station's orbital elements a few times a day. The browser propagates them with SGP4 to find every pass over home for five days, the ground track of each, and whether it is visible: for at least 30 seconds of the pass the sky must be past civil twilight and the station still in sunlight. On 2026-11-28 the computed position was within 0.03 degrees of an independent tracker ([wheretheiss.at](https://wheretheiss.at/)). [`lib/iss.ts`](lib/iss.ts), [`lib/sun.ts`](lib/sun.ts)
 
@@ -42,16 +46,18 @@ store (dead reckoning, trails)       /api/route/[callsign] ── one at a time 
 MapLibre draw loop                   /api/trail/[hex]   (memory only)
 alerts (one per flight)              /api/contrails ── physics × 51 members ─▶ Open-Meteo (ECMWF)
 SGP4 passes ◀── /api/iss ─────────── orbital elements, cached 6 h ───────────▶ CelesTrak
+satellite tiles (direct) ◀─ /api/satellite ── which picture is newest ───────▶ NASA GIBS
 ```
 
 ```
-app/api/            five small routes; each validates its input and sets its own cache headers
+app/api/            six small routes; each validates its input and sets its own cache headers
 app/contrails/      the page that explains the contrail outlook
 components/         Tracker (state), MapView (MapLibre), Console, DetailPanel, Sky, Alerts, Search
 lib/                config, geometry, altitude ramp, icons, map style, store, poller, alerts and
                     the flight rule, contrail physics, space station passes, the watch list
 lib/server/         the only server code that calls outside services
-                    (the browser itself loads only map tiles and glyphs, from OpenFreeMap)
+                    (the browser itself loads only map tiles and glyphs from OpenFreeMap,
+                    and satellite tiles from NASA GIBS)
 tests/              the contrail physics, the flight and mission rules, the sun and the geometry
 tokens.css          every colour and face, and the type and spacing scale
 ```
@@ -90,6 +96,7 @@ To make it about somewhere else, start in `lib/config.ts`: the home point and it
 | Scheduled routes | [adsbdb](https://www.adsbdb.com/) | Looked up only for the aircraft you select. |
 | Upper-air forecast | [Open-Meteo](https://open-meteo.com/) ensemble API, ECMWF IFS | Non-commercial use, CC BY 4.0. One request every three hours per server instance. |
 | Space station orbit | [CelesTrak](https://celestrak.org/) | One request every six hours per server instance; a failure is not retried for ten minutes. |
+| Satellite images | [NASA GIBS](https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api) (GOES-East) | Free and open. Credit on the map while the layer is on. |
 | Base map | [OpenFreeMap](https://openfreemap.org/) vector tiles, © OpenMapTiles, © OpenStreetMap contributors | Attribution on the map. |
 | Airports | [OurAirports](https://ourairports.com/) | Public domain. Baked into the repo. |
 | Watch list owners | FAA registry, by way of [tar1090-db](https://github.com/wiedehopf/tar1090-db) | Public record. Baked into the repo. |
@@ -106,6 +113,7 @@ Positions come from hobbyists with antennas. Coverage is good over land and thin
 - **The watch list is what the registry says, plus what was traced by hand.** It finds aircraft registered to a mosquito control district. Two counties needed more: Hillsborough registers its helicopters to the county commission, and Sarasota hires a contractor, whose three known aircraft were matched to the county's published missions. Another aircraft from that contractor's fleet would be missed.
 - **What a flight is spraying is an inference.** It comes from the time of day and the kind of aircraft, with the products each agency listed on 2026-11-28. Only the agency's notice is authoritative.
 - **The contrail forecast is one point.** It reads the air over home, not along each flight path, and it cannot tell new contrail cirrus from natural cirrus that is already there.
+- **The satellite image is late and coarse.** It is one to two hours old and about 1 km a pixel. A new contrail is too thin to show, and natural cirrus looks the same as an old one.
 - **Routes are a best guess**, and private flights do not publish one.
 - **Not every aircraft is here.** One that does not broadcast its position, or is out of range of every receiver, does not appear.
 - **Times are Venice time**, labelled with the zone, wherever you are.
