@@ -103,7 +103,7 @@ To make it about somewhere else, start in `lib/config.ts`: the home point and it
 | Space station orbit | [CelesTrak](https://celestrak.org/) | One request every six hours per server instance; a failure is not retried for ten minutes. |
 | Satellite images | [NASA GIBS](https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api) (GOES-East) | Free and open. Credit on the map while the layer is on. |
 | Base map | [OpenFreeMap](https://openfreemap.org/) vector tiles, © OpenMapTiles, © OpenStreetMap contributors | Attribution on the map. |
-| Airports | [OurAirports](https://ourairports.com/) | Public domain. Baked into the repo. |
+| Airports | [OurAirports](https://ourairports.com/) | Public domain. Baked into the repo: every recognisable field over the Southeast, and large and medium airports across North America for a followed flight. |
 | Watch list owners | FAA registry, by way of [tar1090-db](https://github.com/wiedehopf/tar1090-db) | Public record. Baked into the repo. |
 | Spray products and notices | Each mosquito control agency's own pages | Quoted in `lib/agencies.ts`, with a link to each agency's notice page. |
 

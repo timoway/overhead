@@ -7,8 +7,12 @@ const SOURCE = "https://davidmegginson.github.io/ourairports-data/airports.csv";
 const CACHE = new URL("./.cache/airports.csv", import.meta.url);
 const OUT = new URL("../public/data/airports.geojson", import.meta.url);
 
-// A little wider than the map's pan limits.
+// Where traffic is shown, a little wider than the cells: every airport a pilot would recognise.
 const BOX = { south: 16, north: 43, west: -100, east: -66 };
+// Where a followed aircraft can go, a little wider than the map's pan limits: large and medium airports only.
+// That is enough to name where an airliner or a jet came from or is going, without the weight of every small field.
+const FAR = { south: 4, north: 75, west: -173, east: -47 };
+const within = (b, lat, lon) => lat >= b.south && lat <= b.north && lon >= b.west && lon <= b.east;
 
 function parseCsv(text) {
   const rows = [];
@@ -63,7 +67,7 @@ for (const r of rows) {
   if (!size) continue;
   const lat = Number(r[col.latitude_deg]);
   const lon = Number(r[col.longitude_deg]);
-  if (!(lat >= BOX.south && lat <= BOX.north && lon >= BOX.west && lon <= BOX.east)) continue;
+  if (!within(BOX, lat, lon) && !(size >= 2 && within(FAR, lat, lon))) continue;
 
   const iata = r[col.iata_code] || "";
   const icao = r[col.icao_code] || "";
