@@ -75,6 +75,20 @@ async function newest(): Promise<number | null> {
   return best && best.ready >= PROBES.length - 1 ? best.takenAt : null;
 }
 
+class NoPicture extends Error {}
+
+/**
+ * "No picture" is a failure, not an answer to remember: one network fault while probing reads as
+ * missing tiles, and it must not replace a good picture. `cached` then serves the last good one.
+ */
 export function satelliteTime(): Promise<SatPayload> {
-  return cached("satellite", FRESH_MS, KEEP_MS, async () => ({ takenAt: await newest() }));
+  return cached("satellite", FRESH_MS, KEEP_MS, async () => {
+    const takenAt = await newest();
+    if (takenAt === null) throw new NoPicture("No complete satellite picture");
+    return { takenAt };
+  }).catch((err: unknown) => {
+    // With no earlier picture to fall back on, say so; the caption then reads "No satellite image right now".
+    if (err instanceof NoPicture) return { takenAt: null };
+    throw err;
+  });
 }

@@ -26,28 +26,34 @@ const FEET = 3.28084;
 
 const REACHABLE = !process.env.VERCEL;
 
+const MAX_WAITING = 4;
+
 let line: Promise<unknown> = Promise.resolve();
+let waiting = 0;
 let restUntil = 0;
 
-function rest(why: string): TrailPoint[] {
+/** Not asked, or asked and turned away. Thrown, never returned, so `cached` keeps the track it already has. */
+class Resting extends Error {}
+
+function rest(why: string): never {
   restUntil = Date.now() + REST_MS;
   console.warn(`[history] OpenSky ${why}; no flight history for an hour`);
-  return [];
+  throw new Resting(why);
 }
 
 type Waypoint = [time: number, lat: number | null, lon: number | null, baroM: number | null, track: number | null, onGround: boolean];
 
 async function ask(hex: string): Promise<TrailPoint[]> {
-  if (Date.now() < restUntil) return [];
+  if (Date.now() < restUntil) throw new Resting("resting");
   const res = await fetch(`https://opensky-network.org/api/tracks/all?icao24=${hex}&time=0`, {
     headers: { "user-agent": USER_AGENT, accept: "application/json" },
     signal: AbortSignal.timeout(8000),
     cache: "no-store",
   }).catch(() => null);
-  if (!res) return rest("did not answer");
+  if (!res) rest("did not answer");
   // Not an aircraft OpenSky is hearing right now.
   if (res.status === 404) return [];
-  if (res.status === 429 || res.status === 403) return rest(`answered ${res.status}`);
+  if (res.status === 429 || res.status === 403) rest(`answered ${res.status}`);
   if (!res.ok) throw new Error(`OpenSky answered ${res.status}`);
   const body = (await res.json()) as { path?: Waypoint[] };
   const pts: TrailPoint[] = [];
@@ -62,14 +68,16 @@ async function ask(hex: string): Promise<TrailPoint[]> {
 export function flightHistory(hex: string): Promise<TrailPoint[]> {
   if (!REACHABLE) return Promise.resolve([]);
   return cached(`history:${hex}`, FRESH_MS, KEEP_MS, () => {
-    const mine = line.then(() => ask(hex));
+    if (Date.now() < restUntil || waiting >= MAX_WAITING) return Promise.reject(new Resting("not asked"));
+    waiting++;
+    const mine = line.then(() => ask(hex)).finally(() => waiting--);
     line = mine.then(
       () => new Promise((r) => setTimeout(r, GAP_MS)),
       () => new Promise((r) => setTimeout(r, GAP_MS)),
     );
     return mine;
   }).catch((err: unknown) => {
-    console.warn("[history]", err instanceof Error ? err.message : err);
+    if (!(err instanceof Resting)) console.warn("[history]", err instanceof Error ? err.message : err);
     return [];
   });
 }

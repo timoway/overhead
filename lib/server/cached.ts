@@ -5,6 +5,8 @@
  */
 
 const FAILURE_MS = 10 * 60_000;
+/** Longer than any caller keeps an old answer (the station's orbit: five days). */
+const OLDEST_MS = 7 * 24 * 3600_000;
 
 type Entry = { at: number; value: unknown };
 type Failure = { at: number; error: unknown };
@@ -32,7 +34,10 @@ export async function cached<T>(key: string, freshMs: number, keepMs: number, lo
   if (!pending) {
     pending = load()
       .then((value) => {
-        store.set(key, { at: Date.now(), value });
+        const now = Date.now();
+        // Without this a long-running server only ever grows, one entry per aircraft looked up.
+        for (const [k, e] of store) if (now - e.at > OLDEST_MS) store.delete(k);
+        store.set(key, { at: now, value });
         failures.delete(key);
         return value;
       })

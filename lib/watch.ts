@@ -31,7 +31,7 @@ export const EXTRA: Readonly<Record<string, string>> = {
 };
 
 const named = (op: string | undefined): op is string =>
-  op !== undefined && (op.includes("MOSQUIT") || op.includes("HYACINTH CONTROL"));
+  op !== undefined && /MOSQUIT|HYACINTH CONTROL/i.test(op);
 
 /** Cheap enough to call for every aircraft on every frame. */
 export function isWatched(a: Aircraft): boolean {

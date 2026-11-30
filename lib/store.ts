@@ -93,6 +93,8 @@ export const store = {
         a.desc ??= prev.desc;
         a.op ??= prev.op;
         a.cat ??= prev.cat;
+        a.yr ??= prev.yr;
+        a.mil ??= prev.mil;
       }
       aircraft.set(a.hex, a);
       pushTrail(a);
@@ -137,7 +139,9 @@ export const store = {
   /** The server's history of one flight: its earlier part, and any hole in what this tab recorded. */
   backfill(hex: string, pts: TrailPoint[], earlier = false) {
     if (!pts.length) return;
-    history = { hex, pts, earlier };
+    // An answer without the earlier part (OpenSky resting) must not erase one that had it.
+    const had = history?.hex === hex && history.earlier ? history.pts : null;
+    history = had && !earlier ? { hex, pts: mergeTrails(pts, had), earlier: true } : { hex, pts, earlier };
     emit();
   },
 

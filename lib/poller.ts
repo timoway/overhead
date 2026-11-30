@@ -133,7 +133,9 @@ export function startPolling(
         ? BACKGROUND_GAP_MS
         : failures
           ? Math.min(20_000, 2500 * failures)
-          : Math.max(2000, 6000 / cells.length) * idle;
+          : // Idle is slower, but a full turn of the cells stays under 24 s: an aircraft is dropped after 50 s
+            // without a report, and a position can already be 20 s old when it arrives.
+            Math.min(Math.max(2000, 6000 / cells.length) * idle, Math.max(6000, 24_000 / cells.length));
       await pause(Math.max(0, gap - (Date.now() - started)));
     }
   })();

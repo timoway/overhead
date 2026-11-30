@@ -99,7 +99,13 @@ export default function Tracker() {
     }
     if (!("Notification" in window)) setNotify("unsupported");
     else if (Notification.permission === "denied") setNotify("blocked");
-    else if (Notification.permission === "granted" && localStorage.getItem(NOTIFY_KEY) === "1") setNotify("on");
+    else if (Notification.permission === "granted") {
+      try {
+        if (localStorage.getItem(NOTIFY_KEY) === "1") setNotify("on");
+      } catch {
+        /* storage blocked: alerts stay off, and the rest of the start-up still runs */
+      }
+    }
     const ac = new URLSearchParams(window.location.search).get("ac");
     if (ac && /^~?[0-9a-f]{6}$/i.test(ac)) {
       setSelected(ac.toLowerCase());
@@ -301,8 +307,9 @@ export default function Tracker() {
     );
     // Near a cluster of airports a guess can hop from one to the next. Show it only once it has held for 20 seconds.
     if (out.to?.kind === "estimated") {
-      const held = estimate.current;
-      if (held?.code !== out.to.place.code) estimate.current = { code: out.to.place.code, since: Date.now() };
+      // Keyed by aircraft too: a second aircraft guessed to the same airport gets its own wait.
+      const code = `${sel.hex}:${out.to.place.code}`;
+      if (estimate.current?.code !== code) estimate.current = { code, since: Date.now() };
       if (Date.now() - (estimate.current?.since ?? 0) < 20_000) return { ...out, to: null, leftNm: null };
     } else estimate.current = null;
     return out;

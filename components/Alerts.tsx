@@ -1,6 +1,6 @@
 "use client";
 
-import { WATCH } from "@/lib/config";
+import { HOME, WATCH } from "@/lib/config";
 import { MISSIONS } from "@/lib/agencies";
 import { alertPlace, type WatchAlert } from "@/lib/alerts";
 import { titleCase } from "@/lib/format";
@@ -15,7 +15,8 @@ type Props = {
   single?: boolean;
 };
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+/** Venice time, like every other clock in the app. */
+const clock = new Intl.DateTimeFormat("en-US", { timeZone: HOME.tz, hour: "numeric", minute: "2-digit" });
 
 /** Watch alerts, newest on top. Each one stays until it is acted on or dismissed. */
 export function Alerts({ alerts, onShow, onDismiss, single = false }: Props) {
