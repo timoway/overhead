@@ -23,6 +23,16 @@ const PRIMARY_REST_MS = [30_000, 60_000, 120_000, 300_000];
 const SERVE_STALE_MS = 60_000;
 const UPSTREAM_TIMEOUT_MS = 9000;
 
+/**
+ * One aircraft looked up by address, for a viewer following it outside the cells. Each is its
+ * own upstream call, so there are few: three aircraft at a time, each asked at most every ten seconds.
+ * That is under a third of a request a second at the worst, and the cells keep the rest.
+ */
+const FOLLOW_FRESH_MS = 10_000;
+const FOLLOW_MAX = 3;
+const FOLLOW_IDLE_MS = 90_000;
+const FOLLOW_REST_MS = 10 * 60_000;
+
 const TRAIL_MAX_POINTS = 480;
 const TRAIL_KEEP_MS = 45 * 60_000;
 const TRAIL_MIN_STEP_S = 10;
@@ -50,6 +60,8 @@ type State = {
   inflight: Map<string, Promise<CellPayload>>;
   trails: Map<string, Trail>;
   lastPrune: number;
+  follows: Map<string, { at: number; asked: number; payload?: CellPayload }>;
+  followRestUntil: number;
 };
 
 // Survive hot reloads in development; in production this is one object per server instance.
@@ -64,6 +76,8 @@ const state: State = (g.__overhead = {
   inflight: new Map(),
   trails: new Map(),
   lastPrune: 0,
+  follows: new Map(),
+  followRestUntil: 0,
   ...g.__overhead,
 });
 
@@ -148,6 +162,49 @@ async function refresh(cell: Cell): Promise<CellPayload> {
 }
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : "request failed");
+
+/** Too many aircraft are being followed, or the feed has told us to stop. Try again shortly. */
+export class Busy extends Error {}
+
+/**
+ * One aircraft, wherever it is, in the shape of a cell answer; `ac` is empty when the feed
+ * does not hear it. Primary feed only: the fallback's small daily allowance is for the map.
+ * The caller has already checked the viewer may ask for this address.
+ */
+export async function getAircraft(hex: string): Promise<CellPayload> {
+  const now = Date.now();
+  const mine = state.follows.get(hex);
+  if (mine?.payload && now - mine.at < FOLLOW_FRESH_MS) {
+    mine.asked = now;
+    return mine.payload;
+  }
+  const key = `hex:${hex}`;
+  const pending = state.inflight.get(key);
+  if (pending) return pending;
+
+  for (const [k, f] of state.follows) if (now - f.asked > FOLLOW_IDLE_MS) state.follows.delete(k);
+  if (!state.follows.has(hex) && state.follows.size >= FOLLOW_MAX) throw new Busy("Too many aircraft are being followed");
+  if (now < state.followRestUntil) throw new Busy(`${PRIMARY.name} asked us to slow down`);
+  // Takes its place among the three before the answer comes.
+  state.follows.set(hex, { at: mine?.at ?? 0, asked: now, payload: mine?.payload });
+
+  const job = throttled(() => fetchJson(`https://opendata.adsb.fi/api/v2/hex/${hex}`))
+    .then((raw) => {
+      const payload = normalize("follow", PRIMARY.name, raw);
+      state.follows.set(hex, { at: Date.now(), asked: Date.now(), payload });
+      recordTrails(payload);
+      return payload;
+    })
+    .catch((err: unknown) => {
+      // The alarm for the kill condition: a refusal from the feed on a day with follows.
+      console.warn(`[follow] ${hex}: ${messageOf(err)}`);
+      if (/answered (429|403)/.test(messageOf(err))) state.followRestUntil = Date.now() + FOLLOW_REST_MS;
+      throw err;
+    })
+    .finally(() => state.inflight.delete(key));
+  state.inflight.set(key, job);
+  return job;
+}
 
 async function fetchJson(url: string): Promise<unknown> {
   const res = await fetch(url, {

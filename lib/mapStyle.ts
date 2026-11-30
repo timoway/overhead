@@ -1,6 +1,6 @@
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { token } from "@/lib/altitude";
-import { HOME, RANGE_RINGS_NM, REGION_BOUNDS } from "@/lib/config";
+import { HOME, MAP_BOUNDS, RANGE_RINGS_NM } from "@/lib/config";
 import { circle, destination } from "@/lib/geo";
 
 /**
@@ -45,7 +45,7 @@ const NAME = ["coalesce", ["get", "name_en"], ["get", "name:latin"], ["get", "na
 type FC = GeoJSON.FeatureCollection;
 
 function graticule(): FC {
-  const [w, s, e, n] = REGION_BOUNDS;
+  const [w, s, e, n] = MAP_BOUNDS;
   const features: GeoJSON.Feature[] = [];
   for (let lon = Math.ceil(w); lon <= e; lon++) {
     features.push({

@@ -1037,6 +1037,32 @@ a:hover {
 /* Satellite caption: what the picture is, and how far behind it is    */
 /* ------------------------------------------------------------------ */
 
+/* Where the map has no traffic to show. Top of the free map, where the alerts sit; the two never show together. */
+.map-note {
+  position: absolute;
+  z-index: var(--z-tools);
+  top: var(--space-lg);
+  left: calc(var(--panel-width) + var(--space-lg) * 2);
+  max-width: 24rem;
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-paper);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-sm);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 900px) {
+  /* Under the top bar, clear of the map tools on the right. */
+  .map-note {
+    top: calc(env(safe-area-inset-top, 0px) + 9.5rem);
+    left: var(--space-sm);
+    right: calc(2.5rem + var(--space-sm) * 2);
+    max-width: none;
+  }
+}
+
 .sat-caption {
   position: absolute;
   z-index: var(--z-tools);

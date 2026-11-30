@@ -69,5 +69,8 @@ export type RoutePayload = { routes: FlightRoute[] };
 
 /** [epoch seconds, lat, lon, altitude ft (-1 = on ground, -9999 = unknown)] */
 export type TrailPoint = [number, number, number, number];
-/** `history`: the points include the earlier part of the flight, from OpenSky. */
-export type TrailPayload = { pts: TrailPoint[]; history?: boolean };
+/**
+ * `history`: the points include the earlier part of the flight, from OpenSky.
+ * `follow`: a token to keep asking for this aircraft after it leaves the cells.
+ */
+export type TrailPayload = { pts: TrailPoint[]; history?: boolean; follow?: string };

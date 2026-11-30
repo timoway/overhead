@@ -14,7 +14,7 @@ The aircraft a volunteer receiver network can hear, coloured by altitude and mov
 
 And one way to check the contrail answer: a satellite image under the aircraft, where a contrail that has spread is a thin, straight white line.
 
-No accounts, no API keys, no database, no tracking. It is a personal, non-commercial project; the data licences below allow nothing else.
+No accounts, no API keys, no database, no tracking. It is a personal, non-commercial project; the data licences below allow nothing else. A deployment holds one secret of its own making, to sign the follow links described below.
 
 ## What is interesting in here
 
@@ -31,6 +31,8 @@ No accounts, no API keys, no database, no tracking. It is a personal, non-commer
 **The satellite image says how old it is.** GOES-East pictures reach NASA's open tile service about an hour after they are taken, and the aircraft drawn on top are live. So the app asks the service which pictures it holds, takes the newest one whose tiles around home all exist (the service lists a picture before its tiles are there), names that picture in every tile address (one frame is one image), and keeps a caption on the map: "1 h 3 min behind the aircraft". The service also answers 404 on the first request for some tiles and serves them a moment later, so the map asks once more before it leaves a hole. There were two views at first. The second was an infrared composite that singles out thin ice cloud in false colour; it took a colour key to read, so it went, and the plain cloud image stayed. [`lib/satellite.ts`](lib/satellite.ts), [`lib/server/satellite.ts`](lib/server/satellite.ts)
 
 **The space station is worked out, not looked up.** The server fetches the station's orbital elements a few times a day. The browser propagates them with SGP4 to find every pass over home for five days, the ground track of each, and whether it is visible: for at least 30 seconds of the pass the sky must be past civil twilight and the station still in sunlight. On 2026-11-28 the computed position was within 0.03 degrees of an independent tracker ([wheretheiss.at](https://wheretheiss.at/)). [`lib/iss.ts`](lib/iss.ts), [`lib/sun.ts`](lib/sun.ts)
+
+**One aircraft can be followed off the map's own ground.** Traffic is shown over the Southeast: six circles, polled in turn. Select an aircraft there and it stays followed when it leaves, to the far coast if that is where it goes. Out there the server looks it up by address, as one small request. That route could become a way to look up any aircraft in the world through this server, so it asks for a token. The server signs one for an aircraft only while it can see that aircraft in a circle, and puts it in the link, so a reload, a phone or a shared link goes on following. A signed token works on any server instance; a memory of "seen before" would not. Three aircraft at a time, each asked at most every ten seconds, primary feed only. The followed aircraft keeps its whole track, and the app stops asking after half an hour of silence and says so. [`lib/server/follow.ts`](lib/server/follow.ts), [`lib/server/feed.ts`](lib/server/feed.ts), [`tests/follow.test.ts`](tests/follow.test.ts)
 
 **Each end of a flight says how the app knows it.** A route is a flight number looked up in a schedule, and schedules go stale: on a sample of 24 live flights, one volunteer schedule gave a leg the aircraft was actually on for 5, and two schedules together for 17. So the app asks both, takes every leg (one source knows multi-stop flight numbers), and keeps the leg the aircraft is near and pointed along, re-checked on every update. Then it adds what it saw itself. A track that begins on the ground at an airport, or low and climbing beside one, names the origin as *seen*, with the time. An aircraft that is descending and pointed at an airport within reach gets a destination that is *estimated*, drawn dotted and hollow until it is low, close and lined up. An airliner is held to airports with airline service until it is close in: an arrival on a downwind leg points at the small field beyond its airport, and that field is not where it is going. What was seen beats what was scheduled, and a guess never displaces a schedule that fits. [`lib/endpoints.ts`](lib/endpoints.ts), [`tests/endpoints.test.ts`](tests/endpoints.test.ts)
 
@@ -76,6 +78,8 @@ npm run dev
 
 Then open http://localhost:4317.
 
+A deployment needs one environment variable, `FOLLOW_SECRET`: any long random string. It signs the follow links. Without it the app still runs and follows nothing outside the Southeast; the server log says so. On your own machine `npm run dev` and `npm start` make one at start-up.
+
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Development server on port 4317 |
@@ -91,7 +95,7 @@ To make it about somewhere else, start in `lib/config.ts`: the home point and it
 
 | What | Source | Terms that matter |
 | --- | --- | --- |
-| Aircraft positions | [adsb.fi](https://adsb.fi/) open data API | Personal, non-commercial use. Credit and a link. One request per second. |
+| Aircraft positions | [adsb.fi](https://adsb.fi/) open data API | Personal, non-commercial use. Credit and a link. One request per second, shared by the circles and by up to three followed aircraft. |
 | Fallback positions | [adsb.lol](https://adsb.lol/) | Used only when adsb.fi fails, under a budget of 400 requests a day per server instance. |
 | Scheduled routes | [adsbdb](https://www.adsbdb.com/) and the [adsb.lol route data](https://github.com/adsblol/vrs-standing-data) (CC0) | Looked up only for the aircraft you select, and only for a callsign the server can see on the air. |
 | Earlier track of a selected flight | [OpenSky Network](https://opensky-network.org/) live track | Non-commercial use, with credit. Anonymous, about a hundred tracks a day: one request per aircraft per ten minutes, and only for an aircraft the server can see on the air. OpenSky does not answer cloud hosts, so this works on a server at home and not on the public deployment. |
@@ -109,6 +113,7 @@ Positions come from hobbyists with antennas. Coverage is good over land and thin
 
 ## Known limits
 
+- **Traffic is the Southeast only.** The map pans across North America, but aircraft show only inside the six circles, and a note on the map says so. Only the selected aircraft is followed beyond them, and only while a tab is open and awake: a phone suspends a hidden tab, and the track then has a dotted stretch.
 - **Track history is what someone watched, unless OpenSky can be asked.** The browser and each server instance keep under an hour per aircraft, in memory, and nothing is written to disk. So a track starts when a viewer opens the app. Run on an ordinary connection (`npm start` at home), the server also asks the OpenSky Network for the selected flight's track since take-off, and the origin is then *seen* at the runway. OpenSky drops connections from cloud hosts, Vercel's among them, so the public deployment does not have this. A stretch nobody recorded is drawn as a row of pink dots between the positions on either side, on the map and in the altitude chart, never as a solid line. [`lib/trail.ts`](lib/trail.ts), [`lib/server/history.ts`](lib/server/history.ts), [`tests/trail.test.ts`](tests/trail.test.ts)
 - **Alerts need the app open.** A desktop browser window in the background still checks once a minute. There is no push to a closed app, and phone browsers that only allow notifications from a service worker show alerts inside the app only.
 - **The watch list is what the registry says, plus what was traced by hand.** It finds aircraft registered to a mosquito control district. Two counties needed more: Hillsborough registers its helicopters to the county commission, and Sarasota hires a contractor, whose three known aircraft were matched to the county's published missions. Another aircraft from that contractor's fleet would be missed.

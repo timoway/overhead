@@ -31,6 +31,17 @@ import { CloseGlyph, PlaneGlyph } from "./Glyphs";
 
 /** Where the schedule lookup stands. "none": this callsign is not a flight number, so nothing was asked. */
 export type Lookup = "none" | "loading" | "error" | "done";
+/**
+ * Why an aircraft followed outside the Southeast has no fresh position, when the reason is ours:
+ * "lost" not heard for half an hour, "refused" the link carries no valid leave to follow it,
+ * "busy" the server is following as many aircraft as it allows.
+ */
+export type FarNote = "lost" | "refused" | "busy" | null;
+const GONE: Record<"lost" | "refused" | "none", string> = {
+  none: "Not in range right now. It may have landed or flown out of receiver coverage. Its track stays on the map.",
+  lost: "Not heard for 30 minutes, so the app stopped asking. It may have landed or flown out of receiver coverage. Its track stays on the map.",
+  refused: "This link cannot follow the aircraft outside the Southeast. Select it again while it is over the Southeast.",
+};
 
 type Props = {
   hex: string;
@@ -38,12 +49,13 @@ type Props = {
   ends: Ends | null;
   lookup: Lookup;
   follow: boolean;
+  farNote: FarNote;
   onFollow: (on: boolean) => void;
   onFitRoute: () => void;
   onClose: () => void;
 };
 
-export function DetailPanel({ hex, ramp, ends, lookup, follow, onFollow, onFitRoute, onClose }: Props) {
+export function DetailPanel({ hex, ramp, ends, lookup, follow, farNote, onFollow, onFitRoute, onClose }: Props) {
   const version = useStoreVersion();
   const now = useNow(1000);
   const a = store.get(hex);
@@ -129,7 +141,7 @@ export function DetailPanel({ hex, ramp, ends, lookup, follow, onFollow, onFitRo
         <header className="detail-head">
           <div>
             <h2 className="callsign">{hex.toUpperCase()}</h2>
-            <p className="detail-sub">Not in range right now. It may have landed or flown out of receiver coverage. Its track stays on the map.</p>
+            <p className="detail-sub">{GONE[farNote === "lost" || farNote === "refused" ? farNote : "none"]}</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <CloseGlyph />
@@ -262,6 +274,8 @@ export function DetailPanel({ hex, ramp, ends, lookup, follow, onFollow, onFitRo
           <dt>Signal</dt>
           <dd>
             {fmtSource(a.src)}, position {fmtAge(store.age(a))}
+            {farNote === "busy" && ". The server is following as many aircraft as it allows; this one waits."}
+            {farNote === "lost" && ". Not heard for 30 minutes; the app stopped asking."}
           </dd>
         </div>
       </dl>

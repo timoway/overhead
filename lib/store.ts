@@ -10,6 +10,8 @@ import type { Aircraft, CellPayload, TrailPoint } from "@/lib/types";
 const DROP_AFTER_MS = 50_000;
 const MAX_EXTRAPOLATE_S = 25;
 const TRAIL_MAX = 480;
+/** The selected aircraft keeps its whole flight: about nine hours at one point every four seconds. */
+const TRAIL_MAX_SELECTED = 8000;
 /** A trail outlives the aircraft record: a coverage gap should not erase what was already seen. */
 const TRAIL_KEEP_S = 45 * 60;
 /** After a pause (hidden tab, sleeping laptop) every cell gets a chance to report before anything is dropped. */
@@ -33,6 +35,10 @@ const aircraft = new Map<string, Aircraft>();
  * trail below, which holds under an hour: a whole flight would be pushed out of it point by point.
  */
 let history: { hex: string; pts: TrailPoint[]; earlier: boolean } | null = null;
+/** The selected aircraft: its trail is not capped at an hour and not swept away after a pause. */
+let selected: string | null = null;
+/** The aircraft being followed outside the cells: reports come a minute apart at times, so it is not dropped for silence. */
+let held: string | null = null;
 /** hex → flat [tSec, lat, lon, alt, tSec, lat, lon, alt, …] */
 const trails = new Map<string, number[]>();
 const listeners = new Set<Listener>();
@@ -145,6 +151,13 @@ export const store = {
     emit();
   },
 
+  select(hex: string | null) {
+    selected = hex;
+  },
+  hold(hex: string | null) {
+    held = hex;
+  },
+
   /** True when this aircraft's track reaches back before the app's own record, by way of OpenSky. */
   hasEarlier: (hex: string) => history?.hex === hex && history.earlier,
 };
@@ -164,7 +177,8 @@ function pushTrail(a: Aircraft) {
     if (flat[n - 3] === a.lat && flat[n - 2] === a.lon) return;
   }
   flat.push(tSec, a.lat, a.lon, altitude);
-  if (flat.length > TRAIL_MAX * 4) flat.splice(0, flat.length - TRAIL_MAX * 4);
+  const max = (a.hex === selected ? TRAIL_MAX_SELECTED : TRAIL_MAX) * 4;
+  if (flat.length > max) flat.splice(0, flat.length - max);
 }
 
 function prune() {
@@ -172,7 +186,7 @@ function prune() {
   if (wall < graceUntil) return;
   const now = store.feedNow();
   for (const [hex, a] of aircraft) {
-    if (now - a.t > DROP_AFTER_MS) aircraft.delete(hex);
+    if (now - a.t > DROP_AFTER_MS && hex !== held) aircraft.delete(hex);
   }
   // Trails expire on their own clock, by the age of their newest point.
   if (wall - lastTrailSweep > 60_000) {
@@ -180,7 +194,7 @@ function prune() {
     const cutoff = now / 1000 - TRAIL_KEEP_S;
     for (const [hex, flat] of trails) {
       const newest = flat[flat.length - 4] ?? 0;
-      if (newest < cutoff && !aircraft.has(hex)) trails.delete(hex);
+      if (newest < cutoff && !aircraft.has(hex) && hex !== selected) trails.delete(hex);
     }
   }
 }

@@ -25,8 +25,11 @@ export const CELLS: readonly Cell[] = [
   { id: "bah", name: "Bahamas and the Straits", lat: 24.6, lon: -76.9 },
 ];
 
-/** The map will not pan outside this box: [west, south, east, north]. */
+/** Where the cells are, and so where traffic is shown: [west, south, east, north]. */
 export const REGION_BOUNDS: [number, number, number, number] = [-99, 17, -67, 42];
+
+/** The map will not pan outside this box: North America, so a flight can be followed to the far coast. */
+export const MAP_BOUNDS: [number, number, number, number] = [-172, 5, -48, 74];
 
 export const INITIAL_VIEW = { center: [HOME.lon, HOME.lat] as [number, number], zoom: 6.3 };
 

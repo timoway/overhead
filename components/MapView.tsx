@@ -6,7 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { BANDS, bandOf, readRamp, toRgb, type Ramp } from "@/lib/altitude";
 import { groupOf, labelOf, shapeOf, type Group, type Shape } from "@/lib/classify";
-import { HOME, INITIAL_VIEW, REGION_BOUNDS } from "@/lib/config";
+import { HOME, INITIAL_VIEW, MAP_BOUNDS } from "@/lib/config";
 import type { IssPass } from "@/lib/iss";
 import { SAT_ATTRIBUTION, SAT_MAXZOOM, SAT_PAINT, satTiles } from "@/lib/satellite";
 import { isWatched } from "@/lib/watch";
@@ -133,7 +133,7 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
   /* ---------------------------------------------------------------- */
   useEffect(() => {
     if (!container.current) return;
-    const [w, s, e, n] = REGION_BOUNDS;
+    const [w, s, e, n] = MAP_BOUNDS;
     if (bootHash.includes("map=") && !window.location.hash.includes("map=")) {
       window.history.replaceState(null, "", window.location.pathname + window.location.search + bootHash);
     }
@@ -144,7 +144,8 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
         style: buildStyle(readPalette()),
         center: INITIAL_VIEW.center,
         zoom: INITIAL_VIEW.zoom,
-        minZoom: 4.2,
+        // Low enough for a coast-to-coast track to fit beside the panels, on a phone too.
+        minZoom: 2.4,
         maxZoom: 13.5,
         maxBounds: [
           [w, s],

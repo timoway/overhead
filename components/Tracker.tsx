@@ -10,17 +10,17 @@ import { loadFields } from "@/lib/fields";
 import { HOME, WATCH } from "@/lib/config";
 import { bearing, distanceNm } from "@/lib/geo";
 import { useMediaQuery } from "@/lib/hooks";
-import { cellOf, startPolling, type Box } from "@/lib/poller";
+import { cellOf, startPolling, wellInside, type Box } from "@/lib/poller";
 import { store } from "@/lib/store";
 import type { IssPass } from "@/lib/iss";
 import { useContrails, useIss, useSatellite } from "@/lib/useSky";
 import { PASS_SOON_MS } from "./Sky";
 import { useStoreVersion } from "@/lib/useStore";
-import type { Aircraft, FlightRoute, RoutePayload, TrailPayload } from "@/lib/types";
+import type { Aircraft, CellPayload, FlightRoute, RoutePayload, TrailPayload } from "@/lib/types";
 import { Alerts } from "./Alerts";
 import { Console, type Notify } from "./Console";
 import { SatCaption } from "./SatCaption";
-import { DetailPanel, type Lookup } from "./DetailPanel";
+import { DetailPanel, type FarNote, type Lookup } from "./DetailPanel";
 import { HomeGlyph, MinusGlyph, PlusGlyph } from "./Glyphs";
 import type { MapHandle } from "./MapView";
 
@@ -31,6 +31,11 @@ const NOTIFY_KEY = "overhead-notify";
 const SAT_KEY = "overhead-sat";
 const MAX_ALERTS = 3;
 const HISTORY_EVERY_MS = 10 * 60_000;
+/** An aircraft followed outside the cells is asked for this often; a hidden tab gets one timer a minute anyway. */
+const FAR_EVERY_MS = 8000;
+const FAR_HIDDEN_MS = 60_000;
+/** Not heard for this long, the aircraft has landed or left coverage: stop asking. */
+const FAR_LOST_MS = 30 * 60_000;
 
 export default function Tracker() {
   const map = useRef<MapHandle>(null);
@@ -43,6 +48,8 @@ export default function Tracker() {
   const [follow, setFollow] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<Group>>(() => new Set());
   const [inView, setInView] = useState(0);
+  /** The middle of the map is outside every cell, where no traffic is shown. */
+  const [away, setAway] = useState(false);
   const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; routes: FlightRoute[] } | null>(null);
   const [fields, setFields] = useState<Field[]>([]);
   /** A weak estimate is held back until it has named the same airport for a while. */
@@ -77,6 +84,12 @@ export default function Tracker() {
   const notifyOn = useRef(false);
   notifyOn.current = notify === "on";
   const pendingFly = useRef<string | null>(null);
+  /** The server's leave to follow one aircraft outside the cells: given while it was in a cell, or carried in the link. */
+  const [far, setFar] = useState<{ hex: string; token: string } | null>(null);
+  const farNow = useRef(far);
+  farNow.current = far;
+  /** Why a followed aircraft has no fresh position, when the reason is ours to give. */
+  const [farNote, setFarNote] = useState<FarNote>(null);
   /** Last known position of the selected aircraft, so its cell stays polled when the map is elsewhere. */
   const focus = useRef<{ lat: number; lon: number } | null>(null);
   /** What had focus when the detail panel opened, to hand focus back when it closes. */
@@ -106,10 +119,13 @@ export default function Tracker() {
         /* storage blocked: alerts stay off, and the rest of the start-up still runs */
       }
     }
-    const ac = new URLSearchParams(window.location.search).get("ac");
+    const link = new URLSearchParams(window.location.search);
+    const ac = link.get("ac");
     if (ac && /^~?[0-9a-f]{6}$/i.test(ac)) {
       setSelected(ac.toLowerCase());
       pendingFly.current = ac.toLowerCase();
+      const token = link.get("f");
+      if (token) setFar({ hex: ac.toLowerCase(), token });
     }
   }, []);
 
@@ -164,6 +180,8 @@ export default function Tracker() {
     const url = new URL(window.location.href);
     if (hex) url.searchParams.set("ac", hex);
     else url.searchParams.delete("ac");
+    // The follow token belongs to one aircraft.
+    if (farNow.current?.hex !== hex) url.searchParams.delete("f");
     window.history.replaceState(null, "", url);
     if (hex && fly) {
       const a = store.get(hex);
@@ -230,7 +248,15 @@ export default function Tracker() {
       fetch(`/api/trail/${selected}?cell=${cell?.id ?? ""}`)
         .then((r) => (r.ok ? (r.json() as Promise<TrailPayload>) : null))
         .then((body) => {
-          if (!cancelled && body) store.backfill(selected, body.pts, body.history);
+          if (cancelled || !body) return;
+          store.backfill(selected, body.pts, body.history);
+          const token = body.follow;
+          if (!token || (farNow.current?.hex === selected && farNow.current.token === token)) return;
+          setFar({ hex: selected, token });
+          // In the link too, so a reload, a phone or a shared link can go on following.
+          const url = new URL(window.location.href);
+          url.searchParams.set("f", token);
+          window.history.replaceState(null, "", url);
         })
         .catch(() => {
           /* The browser's own trail still draws. */
@@ -246,6 +272,60 @@ export default function Tracker() {
     };
   }, [selected, present]);
 
+  /* The selected aircraft keeps its whole track, however long the flight. */
+  useEffect(() => {
+    store.select(selected);
+    return () => store.select(null);
+  }, [selected]);
+
+  /* Following one aircraft outside the cells. The cell polls cover it over the Southeast; out there the
+     server looks it up by address, for as long as it is heard. */
+  const farToken = far && far.hex === selected ? far.token : null;
+  useEffect(() => {
+    setFarNote(null);
+    if (!selected || !farToken) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const started = Date.now();
+    // Where it was last, for an aircraft the store has let go: one that vanished over the Southeast has landed, not left.
+    let last: { lat: number; lon: number } | null = null;
+    const tick = async () => {
+      const a = store.get(selected);
+      if (a) last = { lat: a.lat, lon: a.lon };
+      if (last && wellInside(last)) {
+        store.hold(null);
+        setFarNote(null);
+      } else {
+        if ((a ? store.age(a) * 1000 : Date.now() - started) > FAR_LOST_MS) {
+          store.hold(null);
+          setFarNote("lost");
+          return;
+        }
+        store.hold(selected);
+        try {
+          const res = await fetch(`/api/aircraft/${selected}?t=${encodeURIComponent(farToken)}`);
+          if (stopped) return;
+          if (res.status === 403) {
+            store.hold(null);
+            setFarNote("refused");
+            return;
+          }
+          if (res.ok) store.ingest((await res.json()) as CellPayload, true);
+          setFarNote(res.ok ? null : "busy");
+        } catch {
+          /* The network: the next turn asks again, and the position's age is on the panel. */
+        }
+      }
+      if (!stopped) timer = setTimeout(tick, document.hidden ? FAR_HIDDEN_MS : FAR_EVERY_MS);
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      store.hold(null);
+    };
+  }, [selected, farToken]);
+
   /* Scheduled route for the selected callsign. */
   const callsign = sel ? routableCallsign(sel) : null;
   useEffect(() => {
@@ -255,9 +335,11 @@ export default function Tracker() {
     }
     let cancelled = false;
     setLookup({ callsign, state: "loading", routes: [] });
-    // The server answers only for a callsign it can see in the cell we name.
+    // The server answers only for a callsign it can see: in the cell we name, or on the aircraft we may follow.
     const cell = focus.current && cellOf(focus.current);
-    fetch(`/api/route/${callsign}?cell=${cell?.id ?? ""}`)
+    const followed = farNow.current && farNow.current.hex === selected ? farNow.current : null;
+    const where = cell || !followed ? `cell=${cell?.id ?? ""}` : `hex=${followed.hex}&t=${encodeURIComponent(followed.token)}`;
+    fetch(`/api/route/${callsign}?${where}`)
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
         return (await r.json()) as RoutePayload;
@@ -427,6 +509,7 @@ export default function Tracker() {
         onSelect={(hex) => select(hex)}
         onBounds={(b) => {
           box.current = b;
+          setAway(!cellOf({ lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 }));
         }}
         onInView={setInView}
         onZoom={setZoom}
@@ -434,6 +517,13 @@ export default function Tracker() {
       />
 
       {sat && <SatCaption takenAt={satTaken} zoom={zoom} onOff={() => chooseSat(false)} />}
+
+      {/* An empty map out west is not a fault: say where the traffic is. */}
+      {away && !selected && alerts.length === 0 && (
+        <p className="map-note" role="status">
+          Traffic is shown over the Southeast only. Select an aircraft there and the map follows it anywhere.
+        </p>
+      )}
 
       {selected && (
         <DetailPanel
@@ -443,6 +533,7 @@ export default function Tracker() {
           ends={ends}
           lookup={lookupState}
           follow={follow}
+          farNote={farNote}
           onFollow={setFollow}
           onFitRoute={() => {
             setFollow(false);

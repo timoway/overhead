@@ -23,6 +23,11 @@ export function cellOf(p: Point): Cell | null {
   return best;
 }
 
+/** True when a point is inside a cell with room to spare, so the cell polls will keep reporting an aircraft there. */
+export function wellInside(p: Point, marginNm = 15): boolean {
+  return CELLS.some((c) => distanceNm(c.lat, c.lon, p.lat, p.lon) <= CELL_RADIUS_NM - marginNm);
+}
+
 /**
  * Cells whose circle touches the visible map, plus the home cell (so "nearest to home" always
  * works) and the cell holding the selected aircraft (so it is not dropped just because you panned away).
