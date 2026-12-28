@@ -9,7 +9,9 @@ export type Role = "Tanker" | "Patrol" | "Transport" | "Fighter" | "Bomber" | "H
 
 /** ICAO type designators, as the feed's aircraft database gives them. */
 const ROLES: Record<Role, readonly string[]> = {
-  Tanker: ["K35R", "K35E", "K35A", "KC10", "DC10", "K46", "KC46", "KC39", "A332"],
+  // The feed lists a KC-46 or KC-767 under the airliner it was built from, B762. This table is only
+  // asked about aircraft the feed marks as military, and a military 767 is a tanker.
+  Tanker: ["K35R", "K35E", "K35A", "KC10", "DC10", "K46", "KC46", "B762", "KC39", "A332"],
   // Surveillance, maritime patrol, airborne command and the high-flying drones.
   Patrol: ["R135", "P8", "P3", "E3TF", "E3CF", "E6", "E2", "E8", "E11", "U2", "Q4", "Q9", "MQ9", "C135", "DH8B", "DH8C", "C144", "CN35"],
   Transport: ["C17", "C5M", "C5", "C130", "C30J", "C2", "C27J", "C295", "C40", "B752", "B737", "C12", "BE20", "C560", "GLF5", "GLF4", "C37", "C32"],
@@ -89,7 +91,7 @@ export function zoneOf(lat: number, lon: number): string {
   if (lon > EAST_END - 0.5 && nm < 90 && lat < 21) return "Windward Passage";
   if (lon > EAST_END) return lat > 21 ? "Bahamas" : "Caribbean";
   if (!north) return "South of Cuba";
-  if (lat >= 25.2 && lon > -82.2 && lon < -79.9) return "South Florida";
+  if (lat >= 25.2) return lon <= -83 ? "Gulf of Mexico" : lon < -79.9 ? "Florida" : "Bahamas";
   if (lon <= -84) return "Gulf of Mexico";
   if (lon <= -80) return "Florida Straits";
   return "Bahamas";

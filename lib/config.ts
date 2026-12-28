@@ -43,8 +43,8 @@ export const OPS = {
   label: "Cuba and the Caribbean",
   /** Where a military aircraft is shown: the Gulf, the Caribbean and the western Atlantic. */
   bounds: [-98, 8, -58, 37] as Box4,
-  /** Where the console's list looks: around Cuba, north to the tip of Florida. */
-  focus: [-90, 15, -70, 26] as Box4,
+  /** Where the console's list looks: around Cuba, north to Tampa Bay, where the tankers come from. */
+  focus: [-90, 15, -70, 28.6] as Box4,
   /** What "Show the area" puts on the map: Tampa Bay down to Jamaica. */
   view: [-88.5, 16.8, -72.5, 28.6] as Box4,
 } as const;

@@ -295,7 +295,7 @@ export function Console({
 
           <section aria-labelledby="ops-title">
             <h2 className="section-title section-title-split" id="ops-title">
-              Military near Cuba
+              Military, Tampa to Cuba
               {ops.length > 0 && !hidden.has("military") && <span>{fmtInt(ops.length)} airborne</span>}
             </h2>
             {hidden.has("military") ? (
@@ -306,7 +306,7 @@ export function Console({
                 </button>
               </p>
             ) : ops.length === 0 ? (
-              <p className="empty">None heard around Cuba right now.</p>
+              <p className="empty">None heard between Tampa Bay and Cuba right now.</p>
             ) : (
               <ol className="near-list">
                 {ops.slice(0, OPS_ROWS).map(({ a, role, zone, old }) => (

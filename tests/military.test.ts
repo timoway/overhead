@@ -5,6 +5,7 @@ import { fromCuba, roleOf, roleRank, zoneOf } from "../lib/military.ts";
 test("a type designator names the job, and an unknown one names nothing", () => {
   assert.equal(roleOf({ type: "K35R" }), "Tanker");
   assert.equal(roleOf({ type: "k35r" }), "Tanker");
+  assert.equal(roleOf({ type: "B762" }), "Tanker");
   assert.equal(roleOf({ type: "P8" }), "Patrol");
   assert.equal(roleOf({ type: "R135" }), "Patrol");
   assert.equal(roleOf({ type: "C17" }), "Transport");
@@ -17,7 +18,11 @@ test("a type designator names the job, and an unknown one names nothing", () => 
 test("places around Cuba get the name of their water", () => {
   assert.equal(zoneOf(24.0, -82.0), "Florida Straits"); // between Key West and Havana
   assert.equal(zoneOf(24.56, -81.76), "Florida Straits"); // Key West
-  assert.equal(zoneOf(25.79, -80.29), "South Florida"); // Miami
+  assert.equal(zoneOf(25.79, -80.29), "Florida"); // Miami
+  assert.equal(zoneOf(27.85, -82.52), "Florida"); // MacDill
+  assert.equal(zoneOf(27.73, -80.94), "Florida");
+  assert.equal(zoneOf(26.69, -79.11), "Bahamas");
+  assert.equal(zoneOf(27.5, -84.5), "Gulf of Mexico");
   assert.equal(zoneOf(21.5, -86.0), "Yucatán Channel");
   assert.equal(zoneOf(25.5, -88.0), "Gulf of Mexico");
   assert.equal(zoneOf(19.3, -81.3), "South of Cuba"); // Grand Cayman
