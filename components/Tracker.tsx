@@ -7,10 +7,10 @@ import { readRamp, type Ramp } from "@/lib/altitude";
 import { routableCallsign, shapeOf, type Group } from "@/lib/classify";
 import { likelyDestination, resolveEnds, seenLanding, seenOrigin, type Ends, type Field } from "@/lib/endpoints";
 import { loadFields } from "@/lib/fields";
-import { HOME, WATCH } from "@/lib/config";
+import { HOME, OPS, WATCH, inBox } from "@/lib/config";
 import { bearing, distanceNm } from "@/lib/geo";
 import { useMediaQuery } from "@/lib/hooks";
-import { cellOf, startPolling, wellInside, type Box } from "@/lib/poller";
+import { cellOf, startMilitary, startPolling, wellInside, type Box } from "@/lib/poller";
 import { store } from "@/lib/store";
 import type { IssPass } from "@/lib/iss";
 import { useContrails, useIss, useSatellite } from "@/lib/useSky";
@@ -49,7 +49,11 @@ export default function Tracker() {
   const [hidden, setHidden] = useState<ReadonlySet<Group>>(() => new Set());
   const [inView, setInView] = useState(0);
   /** The middle of the map is outside every cell, where no traffic is shown. */
-  const [away, setAway] = useState(false);
+  const [away, setAway] = useState<false | "ops" | "far">(false);
+  const hiddenNow = useRef(hidden);
+  hiddenNow.current = hidden;
+  /** `?view=cuba` in the link opens on the waters around Cuba. */
+  const pendingOps = useRef(false);
   const [lookup, setLookup] = useState<{ callsign: string; state: "loading" | "error" | "done"; routes: FlightRoute[] } | null>(null);
   const [fields, setFields] = useState<Field[]>([]);
   /** A weak estimate is held back until it has named the same airport for a while. */
@@ -120,6 +124,7 @@ export default function Tracker() {
       }
     }
     const link = new URLSearchParams(window.location.search);
+    if (link.get("view") === "cuba") pendingOps.current = true;
     const ac = link.get("ac");
     if (ac && /^~?[0-9a-f]{6}$/i.test(ac)) {
       setSelected(ac.toLowerCase());
@@ -130,6 +135,8 @@ export default function Tracker() {
   }, []);
 
   useEffect(() => startPolling(() => box.current, () => focus.current, () => notifyOn.current), []);
+  /* Military aircraft beyond the cells, while their chip is on. */
+  useEffect(() => startMilitary(() => !hiddenNow.current.has("military")), []);
 
   const toggleNotify = async () => {
     if (notify === "unsupported") return;
@@ -222,6 +229,11 @@ export default function Tracker() {
 
   /* An aircraft opened from a shared link: go to it once it shows up. */
   useEffect(() => {
+    // The first positions have arrived, so the map has had time to load.
+    if (pendingOps.current && map.current && !pendingFly.current) {
+      pendingOps.current = false;
+      map.current.fitBox(OPS.view);
+    }
     const hex = pendingFly.current;
     if (!hex) return;
     const a = store.get(hex);
@@ -461,6 +473,10 @@ export default function Tracker() {
         shownPass={pass?.start ?? null}
         banner={compact ? banner : null}
         onShowAll={showAll}
+        onShowOps={() => {
+          setFollow(false);
+          map.current?.fitBox(OPS.view);
+        }}
         onShowPass={(p: IssPass) => {
           // A second press on the pass that is drawn takes its track off the map.
           if (p.start === pass?.start) {
@@ -509,7 +525,8 @@ export default function Tracker() {
         onSelect={(hex) => select(hex)}
         onBounds={(b) => {
           box.current = b;
-          setAway(!cellOf({ lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 }));
+          const mid = { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 };
+          setAway(cellOf(mid) ? false : inBox(OPS.bounds, mid.lat, mid.lon) ? "ops" : "far");
         }}
         onInView={setInView}
         onZoom={setZoom}
@@ -521,7 +538,9 @@ export default function Tracker() {
       {/* An empty map out west is not a fault: say where the traffic is. */}
       {away && !selected && alerts.length === 0 && (
         <p className="map-note" role="status">
-          Traffic is shown over the Southeast only. Select an aircraft there and the map follows it anywhere.
+          {away === "ops"
+            ? "Out here only military aircraft are shown. All traffic is shown over the Southeast and around Cuba."
+            : "Traffic is shown over the Southeast and around Cuba only. Select an aircraft there and the map follows it anywhere."}
         </p>
       )}
 

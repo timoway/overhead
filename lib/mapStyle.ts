@@ -578,8 +578,8 @@ export function buildStyle(c: Palette): StyleSpecification {
         "icon-ignore-placement": true,
         "icon-size": ["interpolate", ["linear"], ["zoom"], 4, 0.3, 6.5, 0.46, 9, 0.74, 12, 1],
         "symbol-sort-key": ["get", "alt"],
-        // Far out, only watched aircraft are named.
-        "text-field": ["step", ["zoom"], ["case", ["==", ["get", "w"], 1], ["get", "label"], ""], 7.6, ["get", "label"]],
+        // Far out, only watched and military aircraft are named.
+        "text-field": ["step", ["zoom"], ["case", ["any", ["==", ["get", "w"], 1], ["==", ["get", "m"], 1]], ["get", "label"], ""], 7.6, ["get", "label"]],
         "text-font": REGULAR,
         "text-size": 10.5,
         "text-letter-spacing": 0.04,
@@ -588,6 +588,9 @@ export function buildStyle(c: Palette): StyleSpecification {
         "text-optional": true,
       },
       paint: {
+        // A position more than a minute old is faint: the aircraft was there, and may not be now.
+        "icon-opacity": ["case", ["==", ["get", "o"], 1], 0.4, 1],
+        "text-opacity": ["case", ["==", ["get", "o"], 1], 0.6, 1],
         "text-color": ["case", ["==", ["get", "w"], 1], c["--color-accent"], c["--map-label"]],
         "text-halo-color": c["--map-halo"],
         "text-halo-width": 1.5,

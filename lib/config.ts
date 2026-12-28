@@ -15,7 +15,7 @@ export const CELL_RADIUS_NM = 250;
 
 export type Cell = { id: string; name: string; lat: number; lon: number };
 
-/** Six overlapping circles that together cover the US Southeast. */
+/** Eight overlapping circles: six cover the US Southeast, two cover Cuba and the water around it. */
 export const CELLS: readonly Cell[] = [
   { id: "fl", name: "Florida peninsula", lat: HOME.lat, lon: HOME.lon },
   { id: "ga", name: "Georgia and Alabama", lat: 33.3, lon: -83.5 },
@@ -23,15 +23,35 @@ export const CELLS: readonly Cell[] = [
   { id: "car", name: "Carolinas", lat: 35.0, lon: -78.6 },
   { id: "tn", name: "Tennessee Valley", lat: 35.9, lon: -87.4 },
   { id: "bah", name: "Bahamas and the Straits", lat: 24.6, lon: -76.9 },
+  { id: "cubw", name: "Western Cuba and the Yucatán Channel", lat: 21.3, lon: -84.5 },
+  { id: "cube", name: "Eastern Cuba and the Windward Passage", lat: 20.0, lon: -76.5 },
 ];
 
 /** Where the cells are, and so where traffic is shown: [west, south, east, north]. */
-export const REGION_BOUNDS: [number, number, number, number] = [-99, 17, -67, 42];
+export const REGION_BOUNDS: [number, number, number, number] = [-99, 15, -67, 42];
 
 /** The map will not pan outside this box: North America, so a flight can be followed to the far coast. */
 export const MAP_BOUNDS: [number, number, number, number] = [-172, 5, -48, 74];
 
 export const INITIAL_VIEW = { center: [HOME.lon, HOME.lat] as [number, number], zoom: 6.3 };
+
+/**
+ * Military aircraft are shown beyond the circles as well, from one request that lists every
+ * aircraft the feed marks as military. Boxes are [west, south, east, north].
+ */
+export const OPS = {
+  label: "Cuba and the Caribbean",
+  /** Where a military aircraft is shown: the Gulf, the Caribbean and the western Atlantic. */
+  bounds: [-98, 8, -58, 37] as Box4,
+  /** Where the console's list looks: around Cuba, north to Tampa Bay, where the tankers come from. */
+  focus: [-90, 15, -70, 28.6] as Box4,
+  /** What "Show the area" puts on the map: Tampa Bay down to Jamaica. */
+  view: [-88.5, 16.8, -72.5, 28.6] as Box4,
+} as const;
+
+export type Box4 = readonly [number, number, number, number];
+
+export const inBox = (b: Box4, lat: number, lon: number) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
 
 /** Range rings drawn around home, in nautical miles. */
 export const RANGE_RINGS_NM = [10, 25, 50, 100] as const;

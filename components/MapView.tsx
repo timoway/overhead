@@ -14,7 +14,7 @@ import { fmtAltShort, trendOf } from "@/lib/format";
 import { greatCircle } from "@/lib/geo";
 import { BRACKETS, ICON_PIXEL_RATIO, iconId, renderBrackets, renderIcon } from "@/lib/icons";
 import { AIRCRAFT_LAYERS, AIRPORT_LAYERS, COAST, HALO_LAYERS, ROAD_LAYERS, WATCH_ICON, buildStyle, readPalette } from "@/lib/mapStyle";
-import { store } from "@/lib/store";
+import { OLD_AFTER_S, store } from "@/lib/store";
 import { trailPieces } from "@/lib/trail";
 import type { Ends } from "@/lib/endpoints";
 
@@ -47,6 +47,8 @@ export type MapHandle = {
   /** Pull back far enough to see a line that crosses the whole region. */
   overview: (lon: number, lat: number) => void;
   fitRoute: () => void;
+  /** Put a box on the map: [west, south, east, north]. */
+  fitBox: (box: readonly [number, number, number, number]) => void;
 };
 
 type Props = {
@@ -106,6 +108,20 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
     },
     overview: (lon, lat) =>
       mapRef.current?.flyTo({ center: [lon, lat], zoom: 5.2, padding: paddingOf(live.current), duration: 900 }),
+    fitBox: ([west, south, east, north]) => {
+      const map = mapRef.current;
+      if (!map) return;
+      const p = paddingOf(live.current);
+      // The same guard as fitRoute: padding taller than a short screen makes the map refuse to move.
+      const tall = p.top + p.bottom + 80 > map.getContainer().clientHeight;
+      map.fitBounds(
+        [
+          [west, south],
+          [east, north],
+        ],
+        { padding: tall ? { top: 40, bottom: 40, left: p.left, right: p.right } : p, absolutePadding: true, duration: 900 },
+      );
+    },
     fitRoute: () => {
       const map = mapRef.current;
       if (!map || !routeBounds.current) return;
@@ -310,6 +326,8 @@ const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
             // Selected, it sits in the white brackets alone; its tag carries the watch mark instead.
             w: isWatched(a) && a.hex !== selected ? 1 : 0,
             alt: a.alt ?? 0,
+            m: a.mil ? 1 : 0,
+            o: store.age(a) > OLD_AFTER_S ? 1 : 0,
           },
         });
       }

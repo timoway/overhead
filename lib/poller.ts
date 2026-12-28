@@ -150,3 +150,46 @@ export function startPolling(
     for (const name of inputEvents) window.removeEventListener(name, onInput);
   };
 }
+
+const MIL_GAP_MS = 10_000;
+const MIL_IDLE_GAP_MS = 20_000;
+
+/**
+ * Ask for the military list while `wanted()` says the viewer has military aircraft switched
+ * on. One request every ten seconds, twenty when nobody has touched the page for a while,
+ * none from a hidden tab. A failure is silent: the cells still report, and the next turn asks again.
+ */
+export function startMilitary(wanted: () => boolean): () => void {
+  let stopped = false;
+  let lastInput = Date.now();
+  const onInput = () => {
+    lastInput = Date.now();
+  };
+  const inputEvents = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"] as const;
+  for (const name of inputEvents) window.addEventListener(name, onInput, { passive: true });
+
+  (async () => {
+    while (!stopped) {
+      const started = Date.now();
+      if (!document.hidden && wanted()) {
+        try {
+          const res = await fetch("/api/mil");
+          if (res.ok) {
+            const payload = (await res.json()) as CellPayload;
+            if (stopped) break;
+            store.ingest(payload, false, true);
+          }
+        } catch {
+          /* the next turn asks again */
+        }
+      }
+      const gap = Date.now() - lastInput > IDLE_AFTER_MS ? MIL_IDLE_GAP_MS : MIL_GAP_MS;
+      await pause(Math.max(0, gap - (Date.now() - started)));
+    }
+  })();
+
+  return () => {
+    stopped = true;
+    for (const name of inputEvents) window.removeEventListener(name, onInput);
+  };
+}

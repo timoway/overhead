@@ -2178,3 +2178,24 @@ a:hover {
     transform: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Military near Cuba: the place is a name, not a distance             */
+/* ------------------------------------------------------------------ */
+
+.ops-row {
+  grid-template-columns: 18px minmax(0, 1fr) minmax(0, auto) 3.9rem;
+}
+
+.ops-where {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2xs);
+  font-family: var(--font-body);
+  font-size: var(--text-2xs);
+}
+
+.ops-where .num {
+  font-size: var(--text-2xs);
+}
