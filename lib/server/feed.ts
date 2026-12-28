@@ -1,4 +1,4 @@
-import { CELLS, CELL_RADIUS_NM, type Cell } from "@/lib/config";
+import { CELLS, CELL_RADIUS_NM, OPS, inBox, type Cell } from "@/lib/config";
 import type { Aircraft, CellPayload, TrailPoint } from "@/lib/types";
 import { USER_AGENT } from "@/lib/server/cached";
 
@@ -32,6 +32,14 @@ const FOLLOW_FRESH_MS = 10_000;
 const FOLLOW_MAX = 3;
 const FOLLOW_IDLE_MS = 90_000;
 const FOLLOW_REST_MS = 10 * 60_000;
+
+/**
+ * Every military aircraft the feed knows, in one call, for the water the cells do not reach.
+ * Asked at most every ten seconds, and only while a viewer has military aircraft switched on.
+ * Out there receivers are few and a position can be minutes old, so an older one is let through.
+ */
+const MIL_FRESH_MS = 10_000;
+export const MIL_MAX_AGE_S = 180;
 
 const TRAIL_MAX_POINTS = 480;
 const TRAIL_KEEP_MS = 45 * 60_000;
@@ -163,6 +171,42 @@ async function refresh(cell: Cell): Promise<CellPayload> {
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : "request failed");
 
+/**
+ * Military aircraft inside the operations box, in the shape of a cell answer. Primary feed
+ * only, like a followed aircraft: the fallback's daily allowance is for the map.
+ */
+export async function getMilitary(): Promise<CellPayload> {
+  const key = "mil";
+  const hit = state.cache.get(key);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.payload;
+  const pending = state.inflight.get(key);
+  if (pending) return pending;
+
+  const old = () => {
+    const kept = state.cache.get(key);
+    return kept && Date.now() - kept.at < SERVE_STALE_MS ? kept.payload : null;
+  };
+  const job = (async () => {
+    try {
+      if (Date.now() < state.primary.restUntil) throw new Error(`${PRIMARY.name} is resting after repeated failures`);
+      const raw = await throttled(() => fetchJson("https://opendata.adsb.fi/api/v2/mil"));
+      const payload = normalize(key, PRIMARY.name, raw, MIL_MAX_AGE_S);
+      payload.ac = payload.ac.filter((a) => inBox(OPS.bounds, a.lat, a.lon));
+      // The list is the feed's own "military" list, whatever flag each record carries.
+      for (const a of payload.ac) a.mil = true;
+      state.cache.set(key, { at: Date.now(), ttl: MIL_FRESH_MS, payload });
+      recordTrails(payload);
+      return payload;
+    } catch (err) {
+      const kept = old();
+      if (kept) return kept;
+      throw err;
+    }
+  })().finally(() => state.inflight.delete(key));
+  state.inflight.set(key, job);
+  return job;
+}
+
 /** Too many aircraft are being followed, or the feed has told us to stop. Try again shortly. */
 export class Busy extends Error {}
 
@@ -242,7 +286,7 @@ function sourceOf(type: unknown): Aircraft["src"] {
   return "other";
 }
 
-function normalize(cellId: string, source: string, raw: unknown): CellPayload {
+export function normalize(cellId: string, source: string, raw: unknown, maxAgeS = 60): CellPayload {
   const body = (raw ?? {}) as Raw;
   const list = Array.isArray(body.ac) ? body.ac : Array.isArray(body.aircraft) ? body.aircraft : null;
   if (!list) throw new Error(`${source} sent an unexpected payload`);
@@ -263,7 +307,7 @@ function normalize(cellId: string, source: string, raw: unknown): CellPayload {
     if (cat?.startsWith("C")) continue;
 
     const seenPos = num(item.seen_pos) ?? 0;
-    if (seenPos > 60) continue;
+    if (seenPos > maxAgeS) continue;
 
     const gnd = item.alt_baro === "ground";
     const alt = gnd ? 0 : (num(item.alt_baro) ?? num(item.alt_geom) ?? null);

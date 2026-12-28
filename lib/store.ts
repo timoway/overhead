@@ -8,6 +8,13 @@ import type { Aircraft, CellPayload, TrailPoint } from "@/lib/types";
  */
 
 const DROP_AFTER_MS = 50_000;
+/**
+ * A military aircraft is kept longer. Over open water a receiver hears one every few minutes,
+ * and an icon at the last known place, drawn faint, says more than an empty sea.
+ */
+const DROP_MIL_AFTER_MS = 200_000;
+/** Past this age a position is drawn faint and labelled with its age. */
+export const OLD_AFTER_S = 60;
 const MAX_EXTRAPOLATE_S = 25;
 const TRAIL_MAX = 480;
 /** The selected aircraft keeps its whole flight: about nine hours at one point every four seconds. */
@@ -76,14 +83,16 @@ export const store = {
   /**
    * `background` marks the slow poll a hidden tab keeps up for alerts. Its long gaps are
    * the normal pace, not a pause to recover from, so they must not hold off pruning.
+   * `side` marks an answer that is not a cell's (the military list): it adds aircraft, but
+   * the "Live" light and the pause rule go by the cells alone.
    */
-  ingest(payload: CellPayload, background = false) {
+  ingest(payload: CellPayload, background = false, side = false) {
     const received = Date.now();
-    if (!background && lastIngest && received - lastIngest > PAUSE_MS) {
+    if (!background && !side && lastIngest && received - lastIngest > PAUSE_MS) {
       graceUntil = received + RESUME_GRACE_MS;
       offsetSamples = [];
     }
-    lastIngest = received;
+    if (!side) lastIngest = received;
     offsetSamples.push({ at: received, offset: received - payload.now });
     offsetSamples = offsetSamples.filter((x) => received - x.at <= OFFSET_WINDOW_MS);
     clockOffset = Math.min(...offsetSamples.map((x) => x.offset));
@@ -105,7 +114,7 @@ export const store = {
       aircraft.set(a.hex, a);
       pushTrail(a);
     }
-    status = { lastOk: received, error: null, stale: Boolean(payload.stale), source: payload.source };
+    if (!side) status = { lastOk: received, error: null, stale: Boolean(payload.stale), source: payload.source };
     prune();
     emit();
   },
@@ -186,7 +195,7 @@ function prune() {
   if (wall < graceUntil) return;
   const now = store.feedNow();
   for (const [hex, a] of aircraft) {
-    if (now - a.t > DROP_AFTER_MS && hex !== held) aircraft.delete(hex);
+    if (now - a.t > (a.mil ? DROP_MIL_AFTER_MS : DROP_AFTER_MS) && hex !== held) aircraft.delete(hex);
   }
   // Trails expire on their own clock, by the age of their newest point.
   if (wall - lastTrailSweep > 60_000) {

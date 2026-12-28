@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ALT_STOPS, type Ramp } from "@/lib/altitude";
 import { GROUPS, groupOf, labelOf, shapeOf, type Group } from "@/lib/classify";
-import { CREDITS, HOME, WATCH } from "@/lib/config";
-import { fmtAltShort, fmtDistance, fmtInt, trendOf } from "@/lib/format";
+import { CREDITS, HOME, OPS, WATCH, inBox } from "@/lib/config";
+import { fmtAge, fmtAltShort, fmtDistance, fmtInt, trendOf } from "@/lib/format";
 import { bearing, compassPoint, distanceNm } from "@/lib/geo";
 import { useNow } from "@/lib/hooks";
-import { store } from "@/lib/store";
+import { fromCuba, roleOf, roleRank, zoneOf, type Role } from "@/lib/military";
+import { OLD_AFTER_S, store } from "@/lib/store";
 import type { ContrailPayload } from "@/lib/contrails";
 import type { IssPass } from "@/lib/iss";
 import type { Iss } from "@/lib/useSky";
@@ -21,6 +22,8 @@ import { ContrailOutlook, IssPasses } from "./Sky";
 
 const NEAREST = 7;
 const NEAR_LIMIT_NM = 150;
+/** Rows in the list of military aircraft around Cuba. */
+const OPS_ROWS = 8;
 
 /** Where system notifications stand: the viewer's choice, or why there is no choice to make. */
 export type Notify = "off" | "on" | "blocked" | "unsupported";
@@ -49,6 +52,8 @@ type Props = {
   sat: boolean;
   onSat: (on: boolean) => void;
   onShowAll: () => void;
+  /** Put the waters around Cuba on the map. */
+  onShowOps: () => void;
   onShowPass: (pass: IssPass) => void;
   onPick: (hex: string) => void;
   onToggleGroup: (g: Group) => void;
@@ -57,6 +62,8 @@ type Props = {
 
 type Near = { a: Aircraft; nm: number; brg: number };
 type Watched = Near & { owner: string };
+/** A military aircraft around Cuba: `nm` is from the island's axis, for sorting only. */
+type Op = { a: Aircraft; role: Role | undefined; zone: string; nm: number; old: boolean };
 
 export function Console({
   ramp,
@@ -72,6 +79,7 @@ export function Console({
   sat,
   onSat,
   onShowAll,
+  onShowOps,
   onShowPass,
   onPick,
   onToggleGroup,
@@ -93,10 +101,11 @@ export function Console({
     return () => root.classList.remove("list-open");
   }, [compact, open]);
 
-  const { nearest, watched, counts, total, filtered } = useMemo(() => {
+  const { nearest, watched, ops, counts, total, filtered } = useMemo(() => {
     const counts: Record<Group, number> = { airline: 0, private: 0, heli: 0, military: 0, watch: 0, ground: 0 };
     const near: Near[] = [];
     const watched: Watched[] = [];
+    const ops: Op[] = [];
     // Airborne and close, but switched off by a chip: the list must not call that "nothing".
     let filtered = 0;
     const { area } = WATCH;
@@ -110,6 +119,9 @@ export function Console({
         watched.push({ a, owner, nm: distanceNm(area.lat, area.lon, lat, lon), brg: bearing(area.lat, area.lon, lat, lon) });
       }
       if (a.gnd) continue;
+      if (a.mil && inBox(OPS.focus, lat, lon)) {
+        ops.push({ a, role: roleOf(a), zone: zoneOf(lat, lon), nm: fromCuba(lat, lon).nm, old: store.age(a) > OLD_AFTER_S });
+      }
       const nm = distanceNm(HOME.lat, HOME.lon, lat, lon);
       if (nm > NEAR_LIMIT_NM) continue;
       if (hidden.has(g)) filtered++;
@@ -117,7 +129,9 @@ export function Console({
     }
     near.sort((x, y) => x.nm - y.nm);
     watched.sort((x, y) => x.nm - y.nm);
-    return { nearest: near.slice(0, NEAREST), watched: watched.slice(0, NEAREST), counts, total: store.size(), filtered };
+    // Tankers and patrol aircraft first, then whatever is closest to the island.
+    ops.sort((x, y) => roleRank(x.role) - roleRank(y.role) || x.nm - y.nm);
+    return { nearest: near.slice(0, NEAREST), watched: watched.slice(0, NEAREST), ops, counts, total: store.size(), filtered };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, hidden]);
 
@@ -277,6 +291,67 @@ export function Console({
                 </li>
               ))}
             </ol>
+          </section>
+
+          <section aria-labelledby="ops-title">
+            <h2 className="section-title section-title-split" id="ops-title">
+              Military near Cuba
+              {ops.length > 0 && !hidden.has("military") && <span>{fmtInt(ops.length)} airborne</span>}
+            </h2>
+            {hidden.has("military") ? (
+              <p className="empty">
+                Military aircraft are switched off.{" "}
+                <button type="button" className="link-btn" onClick={() => onToggleGroup("military")}>
+                  Show them
+                </button>
+              </p>
+            ) : ops.length === 0 ? (
+              <p className="empty">None heard around Cuba right now.</p>
+            ) : (
+              <ol className="near-list">
+                {ops.slice(0, OPS_ROWS).map(({ a, role, zone, old }) => (
+                  <li key={a.hex}>
+                    <button
+                      type="button"
+                      className={`near-row ops-row${a.hex === selected ? " is-selected" : ""}`}
+                      aria-current={a.hex === selected ? "true" : undefined}
+                      onClick={() => pick(a.hex)}
+                    >
+                      <PlaneGlyph shape={shapeOf(a)} color={ramp ? ramp.at(a.alt) : "currentColor"} track={a.trk} />
+                      <span className="near-id near-id-stack">
+                        <b>{labelOf(a)}</b>
+                        <span>{[role, a.type].filter(Boolean).join(" · ") || "Type not known"}</span>
+                      </span>
+                      <span className="near-where ops-where">
+                        {zone}
+                        {old && <span className="num">{fmtAge(store.age(a))}</span>}
+                      </span>
+                      <span className="near-alt num">{fmtAltShort(a.alt, a.gnd)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {!hidden.has("military") && ops.length > OPS_ROWS && (
+              <p className="sky-note num">and {fmtInt(ops.length - OPS_ROWS)} more on the map</p>
+            )}
+            <div className="notify">
+              <button
+                type="button"
+                className="btn"
+                aria-describedby="ops-note"
+                onClick={() => {
+                  setOpen(false);
+                  onShowOps();
+                }}
+              >
+                Show the area
+              </button>
+              <p className="notify-note" id="ops-note">
+                Military aircraft are shown across the Gulf and the Caribbean. Receivers are few out there, and many flights broadcast no
+                position.
+              </p>
+            </div>
           </section>
 
           <section aria-labelledby="watch-title">
